@@ -1,5 +1,6 @@
 package com.wf.gemrender.gltf;
 
+import com.wf.gemrender.gltf.meshopt.MeshoptGlb;
 import com.wf.gemrender.vendor.jgltf.GltfResourceHook;
 import com.wf.gemrender.vendor.jgltf.model.AnimationModel;
 import com.wf.gemrender.vendor.jgltf.model.GltfModel;
@@ -20,7 +21,7 @@ public final class GltfSkeletonReader {
 
     /** {@code buffers}: {@code extras.resourceLocation} buffers ({@link GltfResourceHook}). */
     public static GltfSkeleton read(InputStream in, GltfResourceHook.Resolver buffers) throws IOException {
-        GltfModel gltf = GltfResourceHook.resolving(buffers, () -> new GltfModelReader().readWithoutReferences(in));
+        GltfModel gltf = GltfResourceHook.resolving(buffers, () -> new GltfModelReader().readWithoutReferences(MeshoptGlb.expand(in)));
         GltfPaletteLayout layout = GltfPaletteLayout.of(gltf);
         return new GltfSkeleton(layout, animations(gltf, layout.nodeTable()));
     }

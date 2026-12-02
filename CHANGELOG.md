@@ -2,6 +2,10 @@
 
 ## 0.1.24
 
+- glTF `EXT_meshopt_compression` / `KHR_meshopt_compression`: glb read through `MeshoptGlb.expand` (pure-Java decoder,
+  bit-identical to meshoptimizer except QUATERNION filter, <=1 LSB; views decode in parallel above 128 KB). Plain glb
+  pass through untouched. Normalized-int NORMAL / TANGENT / animation outputs (gltfpack quantization) expanded to FLOAT
+  at load (vendored readers and `RigSlicer` need float). gltfpack `-c`/`-cc` output loads; Draco still does not.
 - 2D `Canvas` and `SharpText` on every version and loader (were 1.21.1 NeoForge only): 1.20.1 and 1.21.1 on Forge,
   NeoForge and Fabric, 26.1 on NeoForge and Fabric. Same API; the one signature difference is the vanilla GUI type
   (`GuiGraphics`, `GuiGraphicsExtractor` on 26.1).

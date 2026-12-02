@@ -10,6 +10,7 @@ import com.wf.gemrender.gltf.morph.GltfMorphLayout;
 import com.wf.gemrender.gltf.morph.MorphTargets;
 import com.wf.gemrender.gltf.skin.SkinnedBounds;
 import com.wf.gemrender.gltf.skin.VertexSkinning;
+import com.wf.gemrender.gltf.meshopt.MeshoptGlb;
 import com.wf.gemrender.render.MorphBuffer;
 import com.wf.gemrender.texture.MaterialMaps;
 import com.wf.gemrender.texture.ModelAtlas;
@@ -73,7 +74,7 @@ public final class GltfImporter {
                 .getResourceManager()
                 .getResourceOrThrow(location)
                 .open()) {
-            GltfModel gltf = new GltfModelReader().readWithoutReferences(in);
+            GltfModel gltf = new GltfModelReader().readWithoutReferences(MeshoptGlb.expand(in));
             return convert(gltf, location, id, variants, patch == null ? Map.of() : patch(gltf, patch));
         }
     }
