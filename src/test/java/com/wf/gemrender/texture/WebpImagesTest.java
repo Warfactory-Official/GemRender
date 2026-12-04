@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,7 +33,11 @@ class WebpImagesTest {
         try (NativeImage got = WebpImages.read(null, webp); NativeImage want = NativeImage.read(png)) {
             assertEquals(want.getWidth(), got.getWidth());
             assertEquals(want.getHeight(), got.getHeight());
-            assertArrayEquals(want.getPixelsRGBA(), got.getPixelsRGBA());
+            for (int y = 0; y < want.getHeight(); y++) {
+                for (int x = 0; x < want.getWidth(); x++) {
+                    assertEquals(Pixels.get(want, x, y), Pixels.get(got, x, y), "pixel " + x + "," + y);
+                }
+            }
         } finally {
             MemoryUtil.memFree(webp);
             MemoryUtil.memFree(png);
