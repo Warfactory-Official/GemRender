@@ -16,6 +16,7 @@
     "MaterialRenderStateMixin",
     "OitFramebufferMixin",
     "VolumeSourcesMixin",
-    "texture.NativeImageAccessor"
+    "texture.NativeImageAccessor",
+    "texture.NativeImageReadMixin"
   ]
 }

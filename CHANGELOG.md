@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.25
+
+- `NativeImage.read` decodes WebP bytes behind any resource path (a `.png` name stays valid): `WebpImages` + `NativeImageReadMixin`,
+  pure-Java decoder vendored from jwebp 0.2.0 (MPL-2.0, `vendor/webp`; lossless + lossy, first frame, RGBA only; other
+  requested formats throw). 1.20.1 / 1.21.1; 26.1 has no hook. Verified bit-exact on 395 lossless WebP textures.
+
 ## 0.1.24
 
 - glTF `EXT_meshopt_compression` / `KHR_meshopt_compression`: glb read through `MeshoptGlb.expand` (pure-Java decoder,
