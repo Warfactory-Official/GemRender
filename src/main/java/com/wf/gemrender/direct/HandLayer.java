@@ -16,7 +16,7 @@ public final class HandLayer {
     private static final int MAX_SIDE = 8192;
     private static final String VERSION = "#version 330 core\n";
 
-    private static int factor = 2;
+    private static int factor = 1;
     private static boolean failed;
     private static boolean active;
     private static boolean logged;
@@ -39,7 +39,7 @@ public final class HandLayer {
     private HandLayer() {
     }
 
-    /** {@code n} < 2 => off. */
+    /** Next HAND flush only; {@code n} < 2 => off. Layer depth is not in the target: depth-tested overlays drawn after the flush (scope lens, reticle) need {@code 1}. */
     public static void supersample(int n) {
         factor = n;
     }
@@ -53,14 +53,16 @@ public final class HandLayer {
         /*return false;
         *///?} else {
         active = false;
-        if (factor < 2 || failed) {
+        int requested = factor;
+        factor = 1;
+        if (requested < 2 || failed) {
             return false;
         }
         glGetIntegerv(GL_VIEWPORT, VIEWPORT);
         if (VIEWPORT[2] <= 0 || VIEWPORT[3] <= 0) {
             return false;
         }
-        effective = Math.min(factor, MAX_SIDE / Math.max(VIEWPORT[2], VIEWPORT[3]));
+        effective = Math.min(requested, MAX_SIDE / Math.max(VIEWPORT[2], VIEWPORT[3]));
         if (effective < 2) {
             return false;
         }
