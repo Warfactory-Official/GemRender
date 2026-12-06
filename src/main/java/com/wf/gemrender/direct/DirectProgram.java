@@ -46,6 +46,10 @@ final class DirectProgram {
     private int sceneTestLoc;
     private int znearLoc;
     private int zfarLoc;
+    private int opaqueLoc;
+    private int focusALoc;
+    private int focusBLoc;
+    private int focusCLoc;
 
     private boolean created;
     private boolean failed;
@@ -127,6 +131,10 @@ final class DirectProgram {
             sceneTestLoc = glGetUniformLocation(program, "_gr_sceneTest");
             znearLoc = glGetUniformLocation(program, "_gr_znear");
             zfarLoc = glGetUniformLocation(program, "_gr_zfar");
+            opaqueLoc = glGetUniformLocation(program, "_gr_opaquePass");
+            focusALoc = glGetUniformLocation(program, "_gr_focusA");
+            focusBLoc = glGetUniformLocation(program, "_gr_focusB");
+            focusCLoc = glGetUniformLocation(program, "_gr_focusC");
 
             GlStateManager._glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "_gr_atlas"), DirectRenderer.UNIT_ATLAS);
@@ -189,6 +197,22 @@ final class DirectProgram {
             glUniform1f(znearLoc, Vanilla.zNear());
             glUniform1f(zfarLoc, Vanilla.depthFar());
         }
+    }
+
+    void sightFocus(Vector3f front, Vector3f rear, float weight, float frontRadius, float frontLift, float rearKeep,
+                    float rearReach, float rearRadius) {
+        glUniform4f(focusALoc, front.x(), front.y(), front.z(), weight);
+        glUniform4f(focusBLoc, rear.x(), rear.y(), rear.z(), frontRadius);
+        glUniform4f(focusCLoc, rearKeep, rearReach, rearRadius, frontLift);
+    }
+
+    /** Opaque draws write alpha 1: the hand layer is composited by alpha. */
+    void opaquePass(boolean on) {
+        glUniform1i(opaqueLoc, on ? 1 : 0);
+    }
+
+    void sightFocusOff() {
+        glUniform4f(focusALoc, 0, 0, 0, 0);
     }
 
     void delete() {

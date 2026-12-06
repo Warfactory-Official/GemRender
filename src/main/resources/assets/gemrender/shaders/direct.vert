@@ -29,6 +29,7 @@ flat out int _gr_paintReference;
 #ifdef GEMRENDER_LIGHTS
 out vec3 _gr_lightPos;
 #endif
+out vec3 _gr_posedPos;
 
 void main() {
     vec3 position = _gr_position;
@@ -41,6 +42,7 @@ void main() {
 
     vec4 posed = _gr_pose * (skin * vec4(position, 1.0));
     gl_Position = _gr_projection * _gr_modelView * posed;
+    _gr_posedPos = posed.xyz;
 #ifdef GEMRENDER_LIGHTS
     _gr_lightPos = posed.xyz;
 #endif

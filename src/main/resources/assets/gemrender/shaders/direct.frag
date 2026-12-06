@@ -15,6 +15,12 @@ uniform sampler2D _gr_sceneDepth;
 uniform float _gr_znear;
 uniform float _gr_zfar;
 
+uniform bool _gr_opaquePass;
+uniform vec4 _gr_focusA;
+uniform vec4 _gr_focusB;
+uniform vec4 _gr_focusC;
+
+in vec3 _gr_posedPos;
 in vec2 _gr_texCoord;
 in vec2 _gr_lightCoord;
 in vec4 _gr_tint;
@@ -80,6 +86,15 @@ void main() {
         float diffuse = min(1.0, (light0 + light1) * 0.6 + 0.4);
 
         lit = colour.rgb * diffuse * texture(_gr_lightmap, lightCoord).rgb;
+        if (_gr_focusA.w > 0.0) {
+            vec3 axis = normalize(_gr_focusA.xyz - _gr_focusB.xyz);
+            vec3 rel = _gr_posedPos - _gr_focusB.xyz;
+            float along = dot(rel, axis);
+            float lateral = length(rel - axis * along);
+            float rear = (1.0 - smoothstep(0.7 * _gr_focusC.y, _gr_focusC.y, along))
+                    * (1.0 - smoothstep(0.6 * _gr_focusC.z, _gr_focusC.z, lateral));
+            lit *= mix(1.0, _gr_focusC.x, rear * _gr_focusA.w);
+        }
 #ifdef GEMRENDER_LIGHTS
         float skyLevel = clamp((lightCoord.y * 16.0 - 0.5) / 15.0, 0.0, 1.0);
         lit += colour.rgb * (gemrender_lights(_gr_lightPos, _gr_shadeNormal) + gemrender_mergedNight(skyLevel));
@@ -89,8 +104,13 @@ void main() {
         lit = mix(lit, colour.rgb, glow);
     }
 
+    if (_gr_focusA.w > 0.0) {
+        float front = 1.0 - smoothstep(0.6 * _gr_focusB.w, _gr_focusB.w, distance(_gr_posedPos, _gr_focusA.xyz));
+        lit = mix(lit, colour.rgb + vec3(_gr_focusC.w), front * _gr_focusA.w);
+    }
+
     vec4 overlay = texture(_gr_overlayTex, _gr_overlayCoord);
     lit = mix(overlay.rgb, lit, overlay.a);
 
-    _gr_fragColor = vec4(lit, colour.a);
+    _gr_fragColor = vec4(lit, _gr_opaquePass ? 1.0 : colour.a);
 }

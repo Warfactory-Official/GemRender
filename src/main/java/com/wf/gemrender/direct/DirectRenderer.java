@@ -512,12 +512,16 @@ public final class DirectRenderer {
                     .bind();
             PaintArray.bind();
 
+            if (pass == DirectPass.HAND) {
+                HandLayer.begin();
+            }
             program.use();
             program.matrices(new Matrix4f(Vanilla.modelViewMatrix()),
                     new Matrix4f(DirectVanilla.projection()));
 
             Vector3f[] lights = DirectVanilla.lightDirections();
             program.lightDirections(lights[0], lights[1]);
+            SightFocus.apply(program, pass == DirectPass.HAND);
 
             GlStateManager._enableDepthTest();
             GlStateManager._depthFunc(GL_LEQUAL);
@@ -534,6 +538,7 @@ public final class DirectRenderer {
             drawPile(queue, program, true, behindWater);
             palettesLastFlush = queue.palettes.size() + queue.blendPalettes.size();
         } finally {
+            HandLayer.end();
             DirectVanilla.unbindTextures(UNIT_ATLAS, UNIT_OVERLAY, UNIT_LIGHTMAP);
 
             glBindVertexArray(previousVao);
@@ -677,6 +682,7 @@ public final class DirectRenderer {
                     .bind();
         }
         program.sceneTest(blended && sceneTest);
+        program.opaquePass(HandLayer.active() && !blended);
         for (Batch batch : queue.order) {
             if (batch.count == 0 || batch.part.material()
                     .blended() != blended) {
