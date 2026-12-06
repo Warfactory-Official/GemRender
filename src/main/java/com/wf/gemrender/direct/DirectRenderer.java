@@ -78,6 +78,11 @@ public final class DirectRenderer {
     private DirectRenderer() {
     }
 
+    /** Frees the GPU meshes {@code model} was made resident with; a run-time built model's only release. Render thread. */
+    public static void release(GemRenderGltfModel model) {
+        ResidentModels.free(model);
+    }
+
     public static void submit(GemRenderGltfModel model, @Nullable GltfAnimation clip, float seconds,
                               Matrix4f pose, int light, int overlay, int argb, DirectPass pass) {
         submit(model, clip, seconds, pose, light, overlay, argb, pass, VariantUv.NONE);

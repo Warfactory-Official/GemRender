@@ -39,6 +39,15 @@ final class ResidentModels {
         return resident;
     }
 
+    /** Frees one model's GPU meshes (a model built at run time, never reloaded); render thread. */
+    static void free(GemRenderGltfModel model) {
+        RenderSystem.assertOnRenderThread();
+        ResidentModel resident = RESIDENT.remove(model);
+        if (resident != null) {
+            resident.delete();
+        }
+    }
+
     static void freeAll() {
         if (RESIDENT.isEmpty()) {
             return;
