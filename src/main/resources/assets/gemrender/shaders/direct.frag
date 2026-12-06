@@ -37,6 +37,8 @@ in vec3 _gr_lightPos;
 const float GR_EMISSIVE_BAND = 2.0 / 3.0;
 
 layout(location = 0) out vec4 _gr_fragColor;
+// Hand layer only: rear-sight weight in r (unbound draw buffer elsewhere).
+layout(location = 2) out vec4 _gr_rearOut;
 #ifdef GEMRENDER_LIGHTS
 layout(location = 1) out vec4 _grl_irOut;
 #endif
@@ -78,6 +80,7 @@ void main() {
     }
 
     vec3 lit = colour.rgb;
+    float rearMask = 0.0;
     vec3 emission = _gr_banded ? texture(_gr_atlas, _gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).rgb : vec3(0.0);
     // Emissive: light coord < 0.
     if (lightCoord.x >= 0.0) {
@@ -93,7 +96,8 @@ void main() {
             float lateral = length(rel - axis * along);
             float rear = (1.0 - smoothstep(0.7 * _gr_focusC.y, _gr_focusC.y, along))
                     * (1.0 - smoothstep(0.6 * _gr_focusC.z, _gr_focusC.z, lateral));
-            lit *= mix(1.0, _gr_focusC.x, rear * _gr_focusA.w);
+            rearMask = rear * _gr_focusA.w;
+            lit *= mix(1.0, _gr_focusC.x, rearMask);
         }
 #ifdef GEMRENDER_LIGHTS
         float skyLevel = clamp((lightCoord.y * 16.0 - 0.5) / 15.0, 0.0, 1.0);
@@ -113,4 +117,5 @@ void main() {
     lit = mix(overlay.rgb, lit, overlay.a);
 
     _gr_fragColor = vec4(lit, _gr_opaquePass ? 1.0 : colour.a);
+    _gr_rearOut = vec4(rearMask, 0.0, 0.0, 1.0);
 }

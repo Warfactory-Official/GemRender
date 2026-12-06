@@ -23,6 +23,7 @@ public final class HandLayer {
 
     private static int framebuffer;
     private static int color;
+    private static int mask;
     private static int depth;
     private static int width;
     private static int height;
@@ -30,6 +31,10 @@ public final class HandLayer {
     private static int vao;
     private static int scaleLoc;
     private static int originLoc;
+    private static int blurLoc;
+    private static int viewSizeLoc;
+    private static float blurNext;
+    private static float blur;
 
     private static int previousFramebuffer;
     private static boolean previousScissor;
@@ -44,6 +49,11 @@ public final class HandLayer {
         factor = n;
     }
 
+    /** Next HAND flush only; rear-sight defocus radius, final-resolution px; 0 => off. */
+    public static void rearBlur(float px) {
+        blurNext = px;
+    }
+
     static boolean active() {
         return active;
     }
@@ -55,6 +65,8 @@ public final class HandLayer {
         active = false;
         int requested = factor;
         factor = 1;
+        blur = blurNext;
+        blurNext = 0;
         if (requested < 2 || failed) {
             return false;
         }
@@ -107,11 +119,19 @@ public final class HandLayer {
         GlStateManager._glUseProgram(program);
         glUniform1i(scaleLoc, effective);
         glUniform2i(originLoc, VIEWPORT[0], VIEWPORT[1]);
+        glUniform1f(blurLoc, blur * effective);
+        glUniform2f(viewSizeLoc, VIEWPORT[2], VIEWPORT[3]);
         GlStateManager._activeTexture(GL_TEXTURE0);
         int boundTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int boundSampler = glGetInteger(GL_SAMPLER_BINDING);
         glBindSampler(0, 0);
         GlStateManager._bindTexture(color);
+        GlStateManager._activeTexture(GL_TEXTURE1);
+        int boundMask = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int boundMaskSampler = glGetInteger(GL_SAMPLER_BINDING);
+        glBindSampler(1, 0);
+        GlStateManager._bindTexture(mask);
+        GlStateManager._activeTexture(GL_TEXTURE0);
 
         GlState.enableBlend();
         GlStateManager._blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -124,6 +144,10 @@ public final class HandLayer {
 
         GlStateManager._bindTexture(boundTexture);
         glBindSampler(0, boundSampler);
+        GlStateManager._activeTexture(GL_TEXTURE1);
+        GlStateManager._bindTexture(boundMask);
+        glBindSampler(1, boundMaskSampler);
+        GlStateManager._activeTexture(GL_TEXTURE0);
     }
 
     private static void ensure(int w, int h) {
@@ -137,9 +161,12 @@ public final class HandLayer {
             }
             scaleLoc = glGetUniformLocation(program, "_gr_scale");
             originLoc = glGetUniformLocation(program, "_gr_origin");
+            blurLoc = glGetUniformLocation(program, "_gr_blur");
+            viewSizeLoc = glGetUniformLocation(program, "_gr_viewSize");
             int previous = glGetInteger(GL_CURRENT_PROGRAM);
             GlStateManager._glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "_gr_layer"), 0);
+            glUniform1i(glGetUniformLocation(program, "_gr_mask"), 1);
             GlStateManager._glUseProgram(previous);
             int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
             vao = glGenVertexArrays();
@@ -154,19 +181,26 @@ public final class HandLayer {
         if (framebuffer == 0) {
             framebuffer = glGenFramebuffers();
             color = glGenTextures();
+            mask = glGenTextures();
             depth = glGenRenderbuffers();
         }
         width = w;
         height = h;
-        GlStateManager._bindTexture(color);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        for (int texture : new int[]{color, mask}) {
+            GlStateManager._bindTexture(texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
         GlStateManager._glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, mask, 0);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        glDrawBuffers(new int[]{GL_COLOR_ATTACHMENT0, GL_NONE, GL_COLOR_ATTACHMENT2});
         int status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         GlStateManager._glBindFramebuffer(GL_FRAMEBUFFER, previousDraw);
         glBindRenderbuffer(GL_RENDERBUFFER, previousRenderbuffer);
