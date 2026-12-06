@@ -20,6 +20,19 @@ public final class CanvasTarget implements AutoCloseable {
     }
     *///?}
 
+    /** 26.1: texture keeps its own sampler state (filter, no mip chain) instead of the canvas point sampler. No-op elsewhere. */
+    public static void own(int texture) {
+        //? if >=26.1 {
+        /*OWNED.add(texture);
+        *///?}
+    }
+
+    public static void disown(int texture) {
+        //? if >=26.1 {
+        /*OWNED.remove(texture);
+        *///?}
+    }
+
     public CanvasTarget(int width, int height) {
         resize(width, height);
     }

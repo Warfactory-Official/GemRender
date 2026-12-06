@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wf.gemrender.render.GlState;
+import com.wf.gemrender.vector.SvgImage;
+import com.wf.gemrender.vector.SlugData;
 import net.minecraft.client.Minecraft;
 //? if >=26.1 {
 /*import net.minecraft.client.gui.GlyphSource;
@@ -46,6 +48,7 @@ public final class Canvas {
     static final int LINE = 3;
     static final int ARC = 4;
     static final int ROUND_RECT = 5;
+    static final int VECTOR = 6;
 
     public static final float TAU = (float) (Math.PI * 2);
 
@@ -753,6 +756,165 @@ public final class Canvas {
         };
     }
 
+    /**
+     * Draws {@code image} fitted into the rectangle (aspect kept, centred), multiplied by {@code tint}.
+     * One quad per filled shape; coverage is evaluated per pixel from the shape's curves (Slug), so
+     * cost does not grow with scale or outline complexity beyond pixel work. Draws nothing until the
+     * one-off bake on a worker lands. Edges are exact for axis-aligned transforms, approximate under rotation.
+     */
+    public Canvas svg(SvgImage image, float x0, float y0, float x1, float y1, int tint) {
+        float fit = Math.min((x1 - x0) / image.width(), (y1 - y0) / image.height());
+        if (!(fit > 0)) {
+            return this;
+        }
+        float ppu = pixelsPerUnit * (float) Math.sqrt(Math.abs(a * d - b * c)) * fit;
+        SlugData data = image.data(ppu);
+        if (data == null) {
+            return this;
+        }
+        SvgImage.TileSet tiles = image.tiles(ppu);
+        if (tiles != null && drawTiles(image, tiles, x0, y0, x1, y1, tint)) {
+            return this;
+        }
+        return svg(data, image.width(), image.height(), x0, y0, x1, y1, tint);
+    }
+
+    /** Past the single-image island cap: the visible tiles at {@code tiles.scale()}; false while any of them still bakes. */
+    private boolean drawTiles(SvgImage image, SvgImage.TileSet tiles, float x0, float y0, float x1, float y1, int tint) {
+        float fit = Math.min((x1 - x0) / image.width(), (y1 - y0) / image.height());
+        float ox = x0 + ((x1 - x0) - image.width() * fit) * 0.5f;
+        float oy = y0 + ((y1 - y0) - image.height() * fit) * 0.5f;
+        float td = tiles.tileDoc();
+        java.util.List<SlugData> parts = new java.util.ArrayList<>();
+        boolean ready = true;
+        for (int ty = 0; ty < tiles.ny(); ty++) {
+            for (int tx = 0; tx < tiles.nx(); tx++) {
+                float rx0 = tx * td;
+                float ry0 = ty * td;
+                float rx1 = Math.min(image.width(), rx0 + td);
+                float ry1 = Math.min(image.height(), ry0 + td);
+                if (!onCanvas(ox + rx0 * fit, oy + ry0 * fit, ox + rx1 * fit, oy + ry1 * fit)) {
+                    continue;
+                }
+                SlugData part = tiles.get(tx, ty);
+                if (part == null) {
+                    ready = false;
+                } else {
+                    parts.add(part);
+                }
+            }
+        }
+        if (!ready) {
+            return false;
+        }
+        for (SlugData part : parts) {
+            svg(part, image.width(), image.height(), x0, y0, x1, y1, tint, part.docRect());
+        }
+        return true;
+    }
+
+    /** Local rectangle under the current transform meets the canvas area. */
+    private boolean onCanvas(float lx0, float ly0, float lx1, float ly1) {
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < 4; i++) {
+            float x = (i & 1) == 0 ? lx0 : lx1;
+            float y = (i & 2) == 0 ? ly0 : ly1;
+            float cx = a * x + c * y + e;
+            float cy = b * x + d * y + f;
+            minX = Math.min(minX, cx);
+            maxX = Math.max(maxX, cx);
+            minY = Math.min(minY, cy);
+            maxY = Math.max(maxY, cy);
+        }
+        return maxX >= 0 && minX <= unitsW && maxY >= 0 && minY <= unitsH;
+    }
+
+    /** As {@link #svg(SvgImage, float, float, float, float, int)} for baked data of a {@code width} x {@code height} document. */
+    public Canvas svg(SlugData data, float width, float height, float x0, float y0, float x1, float y1, int tint) {
+        return svg(data, width, height, x0, y0, x1, y1, tint, null);
+    }
+
+    /** {@code crop}: document rectangle (x0, y0, x1, y1) the quads are limited to (a tile), or null. */
+    private Canvas svg(SlugData data, float width, float height, float x0, float y0, float x1, float y1, int tint, float[] crop) {
+        float fit = Math.min((x1 - x0) / width, (y1 - y0) / height);
+        if (!(fit > 0)) {
+            return this;
+        }
+        float ppu = pixelsPerUnit * (float) Math.sqrt(Math.abs(a * d - b * c)) * fit;
+        float ox = x0 + ((x1 - x0) - width * fit) * 0.5f;
+        float oy = y0 + ((y1 - y0) - height * fit) * 0.5f;
+        float pad = 1f / ppu;
+        int texture = data.texture();
+        for (SlugData.Item s : data.items()) {
+            if (s.isIsland()) {
+                float[] q = s.quad();
+                float qx0 = q[0];
+                float qy0 = q[1];
+                float qx1 = q[4];
+                float qy1 = q[5];
+                float u0 = 0;
+                float v0 = 0;
+                float u1 = 1;
+                float v1 = 1;
+                if (crop != null) {
+                    float cx0 = Math.max(qx0, crop[0]);
+                    float cy0 = Math.max(qy0, crop[1]);
+                    float cx1 = Math.min(qx1, crop[2]);
+                    float cy1 = Math.min(qy1, crop[3]);
+                    if (cx0 >= cx1 || cy0 >= cy1) {
+                        continue;
+                    }
+                    u0 = (cx0 - qx0) / (qx1 - qx0);
+                    u1 = (cx1 - qx0) / (qx1 - qx0);
+                    v0 = (cy0 - qy0) / (qy1 - qy0);
+                    v1 = (cy1 - qy0) / (qy1 - qy0);
+                    qx0 = cx0;
+                    qy0 = cy0;
+                    qx1 = cx1;
+                    qy1 = cy1;
+                }
+                int slot = begin(TEXTURE, data.islandTexture(s.island()));
+                vertex(ox + qx0 * fit, oy + qy0 * fit, u0, v0, tint, 0, 0, 0, 0, TEXTURE, slot);
+                vertex(ox + qx0 * fit, oy + qy1 * fit, u0, v1, tint, 0, 0, 0, 0, TEXTURE, slot);
+                vertex(ox + qx1 * fit, oy + qy1 * fit, u1, v1, tint, 0, 0, 0, 0, TEXTURE, slot);
+                vertex(ox + qx1 * fit, oy + qy0 * fit, u1, v0, tint, 0, 0, 0, 0, TEXTURE, slot);
+                continue;
+            }
+            int slot = begin(VECTOR, texture);
+            int colour = multiply(s.argb(), tint);
+            float left = s.x0() - pad;
+            float top = s.y0() - pad;
+            float right = s.x1() + pad;
+            float bottom = s.y1() + pad;
+            if (crop != null) {
+                left = Math.max(left, crop[0]);
+                top = Math.max(top, crop[1]);
+                right = Math.min(right, crop[2]);
+                bottom = Math.min(bottom, crop[3]);
+                if (left >= right || top >= bottom) {
+                    continue;
+                }
+            }
+            float base = s.base();
+            vertex(ox + left * fit, oy + top * fit, left, top, colour, base, 0, 0, 0, VECTOR, slot);
+            vertex(ox + left * fit, oy + bottom * fit, left, bottom, colour, base, 0, 0, 0, VECTOR, slot);
+            vertex(ox + right * fit, oy + bottom * fit, right, bottom, colour, base, 0, 0, 0, VECTOR, slot);
+            vertex(ox + right * fit, oy + top * fit, right, top, colour, base, 0, 0, 0, VECTOR, slot);
+        }
+        return this;
+    }
+
+    private static int multiply(int p, int q) {
+        int out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            out |= (p >>> shift & 0xFF) * (q >>> shift & 0xFF) / 255 << shift;
+        }
+        return out;
+    }
+
     public static int textureId(ResourceLocation texture) {
         //? if >=26.1 {
         /*return com.wf.gemrender.render.Vanilla.textureId(
@@ -941,6 +1103,15 @@ public final class Canvas {
             writeClip(batchCount - 1);
         }
         clipDirty = false;
+        if (mode == VECTOR && glTexture != 0) {
+            int slug = (batchCount - 1) * CanvasGl.SLOTS + CanvasGl.SLUG_SLOT;
+            if (batchTextures[slug] != 0 && batchTextures[slug] != glTexture) {
+                newBatch();
+                slug = (batchCount - 1) * CanvasGl.SLOTS + CanvasGl.SLUG_SLOT;
+            }
+            batchTextures[slug] = glTexture;
+            return 0;
+        }
         if (mode != TEXTURE && mode != INTENSITY) {
             return 0;
         }
@@ -952,7 +1123,7 @@ public final class Canvas {
                 return i;
             }
         }
-        if (count == CanvasGl.SLOTS) {
+        if (count == CanvasGl.SLUG_SLOT) {
             newBatch();
             batch = batchCount - 1;
             at = batch * CanvasGl.SLOTS;
@@ -973,6 +1144,7 @@ public final class Canvas {
         }
         batchFirst[batchCount] = vertexCount;
         batchTextureCount[batchCount] = 0;
+        batchTextures[batchCount * CanvasGl.SLOTS + CanvasGl.SLUG_SLOT] = 0;
         writeClip(batchCount);
         batchCount++;
     }
@@ -1059,10 +1231,24 @@ public final class Canvas {
     }
 
     private int replayFramebuffer;
+    private static final boolean GPU_TIMING = Boolean.getBoolean("gemrender.canvasgpu");
+    private static long replayNanos;
+    private static int replayQuery;
+
+    // Accumulated GPU time of deferred canvas replays; counted only with -Dgemrender.canvasgpu=true.
+    public static long replayNanos() {
+        return replayNanos;
+    }
 
     void replay(CanvasPass pass, int colorTexture, int width, int height) {
         if (!gl.ensure()) {
             return;
+        }
+        if (GPU_TIMING) {
+            if (replayQuery == 0) {
+                replayQuery = glGenQueries();
+            }
+            glBeginQuery(GL_TIME_ELAPSED, replayQuery);
         }
         gl.save(true);
         if (replayFramebuffer == 0) {
@@ -1093,6 +1279,10 @@ public final class Canvas {
             gl.draw(baseVertex + first, (end - first) / 4);
         }
         gl.restore();
+        if (GPU_TIMING) {
+            glEndQuery(GL_TIME_ELAPSED);
+            replayNanos += glGetQueryObjecti64(replayQuery, GL_QUERY_RESULT);
+        }
     }
     *///?}
 

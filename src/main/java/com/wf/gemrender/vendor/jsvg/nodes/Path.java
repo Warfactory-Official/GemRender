@@ -1,0 +1,58 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2021-2025 Jannis Weis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+ * associated documentation files (the "Software"), to deal in the Software without restriction,
+ * including without limitation the rights to use, copy, modify, merge, publish, distribute,
+ * sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or
+ * substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+ * NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ */
+package com.wf.gemrender.vendor.jsvg.nodes;
+
+import java.awt.*;
+
+import org.jetbrains.annotations.NotNull;
+
+import com.wf.gemrender.vendor.jsvg.attributes.FillRule;
+import com.wf.gemrender.vendor.jsvg.geometry.AWTSVGShape;
+import com.wf.gemrender.vendor.jsvg.geometry.SVGShape;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.spec.Category;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.spec.ElementCategories;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.spec.PermittedContent;
+import com.wf.gemrender.vendor.jsvg.parser.impl.AttributeNode;
+import com.wf.gemrender.vendor.jsvg.util.PathUtil;
+
+@ElementCategories({Category.Graphic, Category.Shape})
+@PermittedContent(categories = {Category.Animation, Category.Descriptive})
+public final class Path extends ShapeNode {
+    public static final String TAG = "path";
+
+    @Override
+    public @NotNull String tagName() {
+        return TAG;
+    }
+
+    @Override
+    protected @NotNull SVGShape buildShape(@NotNull AttributeNode attributeNode) {
+        String pathValue = attributeNode.getValue("d");
+        if (pathValue == null) return new AWTSVGShape<>(new Rectangle());
+        return PathUtil.parseFromPathData(pathValue, FillRule.Nonzero);
+    }
+
+    @Override
+    protected boolean shouldPaintStartEndMarkersInMiddle() {
+        return false;
+    }
+}

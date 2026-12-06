@@ -2161,6 +2161,36 @@ is read from `GlStateManager`'s shadow. `glBufferData` per flush 30 us; persiste
 - NORMAL display mode, `text` / `text_intensity` pages only. Inert under an Iris pack (nodes with Iris).
 - 26.1: judged when the text element is created; drawn through substitute `GUI_TEXT` / `GUI_TEXT_INTENSITY` pipelines (`core/gui_sharp_text*.fsh`).
 
+## 12. Vector graphics (SVG)
+
+`com.wf.gemrender.vector`; `ui_supported` nodes. Two consumers of one parsed document (vendored JSVG, external resources denied).
+
+```java
+private static final ModelCache.Handle<SvgImage> LOGO = SvgImages.handle(new ResourceLocation("mymod", "vector/logo.svg"));
+
+SvgImage logo = LOGO.get();                        // null until parsed (loader thread)
+if (logo != null) canvas.svg(logo, x0, y0, x1, y1, 0xFFFFFFFF);   // fitted, aspect kept, centred, ARGB tint multiplies
+```
+
+| path | draws | cost |
+|---|---|---|
+| `Canvas.svg` | fills, strokes, text, solid + linear + radial paint (focal point), clip paths; filters / masks / patterns / images as raster islands | 4 canvas vertices per shape per call; pixel-shader work scales with curves per band and covered pixels |
+| `.svg` as material texture | the GPU path (`SvgGpuRaster`: `CanvasTarget` + `Canvas.svg`, read back; islands baked at the target resolution) | once at import; `name@1024.svg` = longest side px, default 512; the loader thread waits <= 3 s for the render thread, else (or with `-Dgemrender.svg.cpuTextures=true`, or while the canvas is mid-batch) the JSVG CPU raster draws it; on the render thread it draws inline |
+
+- Bake once on a worker (cubics -> quadratics, banded per Slug with each band's curves inline, `ceil(curves / 6)` bands per axis, <= 1024, band overlap `extent / 16384`, coordinates normalised by `1 / extent`); `svg` draws nothing until it lands; `SvgImage.warm(pixelsPerUnit)` starts the bake and the island upgrade ahead of the first draw. No scale buckets, no re-bake. Baked data cached under `<gameDir>/.gemrender/svg/` keyed by SVG bytes + bake version (written when the bake took >= 15 ms).
+- A rectangular clip that holds a shape (the root viewport clips everything) is skipped: `Area` intersection re-segments every curve (several times more curves, differently per JDK).
+- Island = element JSVG isolates (filter, mask) or a paint the shader cannot express (pattern, mesh gradient), rendered by JSVG at `min(8, 1536 / extent)` px per unit and drawn as a textured quad. When drawn above 1.25x the baked scale the islands re-bake on a worker at the next power of two (<= 32 px per unit while the longest side fits 4096 px). Past that the document is baked as a grid of 4096 px tiles (scale <= 256, <= 8 x 8 tiles): each tile holds every shape that touches it and rasters only inside it, only tiles on the canvas are baked (on demand, 12 kept), and the visible tiles draw cropped to their rectangle (the whole-image data draws until they are ready). A `<g opacity<1>` with 2+ children is one island drawn with the group opacity (no per-child overlap).
+- AA analytic per pixel. Axis-aligned: one Slug evaluation with the `fwidth` footprint. Rotated or skewed canvas transform (document axes off the screen axes): 2x2 subpixel rays at half-pixel windows (4x pixel work, only there). Mean coverage error against JSVG's raster: 1e-4 axis-aligned, 2e-4 at 30 deg, 2.5e-4 at 45 deg (was 9e-4 with one window; harness `svgRotation`).
+- Strokes (dashed too) are built by our own `Stroker`: smooth runs (turn < 5 deg, inner side not overlapping) become one strip, everything else segment quads + join wedges + round caps / joins, all wound the same way (centreline flattened + simplified at `max(extent / 16000, 5% of the half width)`; miter / round / bevel, butt / round / square). If its outline would exceed 4x the segments of Java2D's it is retried at 3x then 8x the centreline error budget (15%, 40% of the half width), and only then is Java2D's used instead; `-Dgemrender.svg.fastStrokes=true` always uses Java2D's (cheaper on spiky strokes, leaves pale ticks).
+- Texture: one RGBA32F, 4096 wide, 16 B/texel, indices split hi / lo (exact at any size); capped at 2^25 texels per image (shape dropped past it). Islands: one RGBA8 texture each.
+- Cost (harness, headless Mesa, `-PsvgSpike`, 1.20.1 = 1.21.1): 100 simple shapes at 40 px = 33 us/frame; one 1500-needle outline + stroke (50k stroke segments, 601k texels) = 0.95 ms at 700 px, 1.2 ms for 100 copies at 40 px. The Slug texture binds to a reserved unit (7), so plain textures use units 0..6 per batch. Dense art: draw once into a `CanvasTarget`, `sprite` it.
+- Text needs AWT fonts; `java.awt.headless=true` is set if unset (macOS AWT/GLFW).
+- 26.1: recorded into the deferred canvas pass like any other primitive. SVG textures are registered with `CanvasTarget.own` so the canvas point sampler (mipmapped filter, no mip chain here) does not make them incomplete.
+- Verified by `-PsvgSpike` on all six nodes: 13 pixel probes, dense shape, rotation (0/30/45/90 deg vs JSVG raster), island upgrade, tiled islands, `.svg` texture through the GPU path; timing, `CanvasTarget` readback on the five non-26.1 nodes (26.1: GPU time of the deferred replay, `-Dgemrender.canvasgpu=true`; a replay pass costs ~27 us before any SVG (skipping its clear saves 2 us; the rest is the offscreen render-pass switch): 1 fill at 400 px = 27 us, so 100 shapes at 40 px = 43 us and 1 shape at 400 px = 30 us are 14 and 3 us of SVG work).
+- JSVG's own raster (Java2D stroker) leaves 1-px pale ticks at sharp inner joins of strokes (opposite-wound overlapping loops cancel); the own stroker does not (`ticksCovered`: 272 pale samples in the raster, none uncovered). Only a stroke whose own outline stays above 4x Java2D's segments after the coarser retries (or `-Dgemrender.svg.fastStrokes=true`) goes through Java2D and can show them.
+
+---
+
 ## Reference
 
 ### Where a model can be drawn

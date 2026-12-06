@@ -538,6 +538,7 @@ public final class GemRenderClient {
 	public static void tick() {
 		ImportSpike.tick();
 		CanvasSpike.tick();
+		SvgSpike.tick();
 		if (autoCount() <= 0) {
 			return;
 		}

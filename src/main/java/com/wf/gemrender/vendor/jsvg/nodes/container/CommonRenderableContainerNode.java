@@ -1,0 +1,89 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2021-2025 Jannis Weis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+ * associated documentation files (the "Software"), to deal in the Software without restriction,
+ * including without limitation the rights to use, copy, modify, merge, publish, distribute,
+ * sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or
+ * substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+ * NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ */
+package com.wf.gemrender.vendor.jsvg.nodes.container;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.jetbrains.annotations.MustBeInvokedByOverriders;
+import org.jetbrains.annotations.NotNull;
+
+import com.wf.gemrender.vendor.jsvg.nodes.SVGNode;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.HasContext;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.HasGeometryContext;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.Renderable;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.impl.HasContextImpl;
+import com.wf.gemrender.vendor.jsvg.nodes.prototype.impl.HasGeometryContextImpl;
+import com.wf.gemrender.vendor.jsvg.parser.impl.AttributeNode;
+import com.wf.gemrender.vendor.jsvg.renderer.RenderContext;
+import com.wf.gemrender.vendor.jsvg.renderer.impl.NodeRenderer;
+import com.wf.gemrender.vendor.jsvg.renderer.output.Output;
+
+public abstract class CommonRenderableContainerNode extends BaseContainerNode<SVGNode>
+        implements Renderable, HasGeometryContext.ByDelegate, HasContext.ByDelegate {
+    private final List<@NotNull SVGNode> children = new ArrayList<>();
+
+    private boolean isVisible;
+    private HasGeometryContext geometryContext;
+    private HasContext context;
+
+    @Override
+    @MustBeInvokedByOverriders
+    public void build(@NotNull AttributeNode attributeNode) {
+        super.build(attributeNode);
+        isVisible = parseIsVisible(attributeNode);
+        geometryContext = HasGeometryContextImpl.parse(attributeNode);
+        context = HasContextImpl.parse(attributeNode);
+    }
+
+    @Override
+    public @NotNull HasGeometryContext geometryContextDelegate() {
+        return geometryContext;
+    }
+
+    @Override
+    public @NotNull HasContext contextDelegate() {
+        return context;
+    }
+
+    @Override
+    protected void doAdd(@NotNull SVGNode node) {
+        children.add(node);
+    }
+
+    @Override
+    public List<? extends @NotNull SVGNode> children() {
+        return children;
+    }
+
+    @Override
+    public void render(@NotNull RenderContext context, @NotNull Output output) {
+        for (SVGNode child : children()) {
+            NodeRenderer.renderNode(child, context, output);
+        }
+    }
+
+    @Override
+    public boolean isVisible(@NotNull RenderContext context) {
+        return isVisible;
+    }
+}

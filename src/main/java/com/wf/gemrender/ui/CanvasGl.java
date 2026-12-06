@@ -20,6 +20,8 @@ import static org.lwjgl.opengl.GL33C.*;
 final class CanvasGl {
     static final int STRIDE = 40;
     static final int SLOTS = 8;
+    /** Last unit: the Slug texture of a batch (0 = none); sampled as {@code uTex7}. Plain textures use units 0..6. */
+    static final int SLUG_SLOT = SLOTS - 1;
 
     private int program;
     private int matrixLoc;
@@ -271,6 +273,12 @@ final class CanvasGl {
     }
 
     void textures(int[] ids, int offset, int count) {
+        int slug = ids[offset + SLUG_SLOT];
+        if (slug != 0) {
+            GlStateManager._activeTexture(GL_TEXTURE0 + SLUG_SLOT);
+            GlStateManager._bindTexture(slug);
+            glBindSampler(SLUG_SLOT, 0);
+        }
         for (int i = 0; i < count; i++) {
             GlStateManager._activeTexture(GL_TEXTURE0 + i);
             GlStateManager._bindTexture(ids[offset + i]);

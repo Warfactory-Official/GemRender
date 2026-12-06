@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.27
+
+- SVG. `Canvas.svg(SvgImage, x0, y0, x1, y1, tint)`: one quad per filled shape, coverage per pixel from the shape's
+  quadratic Beziers (Slug algorithm, banded curve + band data in one RGBA32F texture, baked once). Resolution-independent;
+  no per-frame triangle cost. `SvgImages.handle(id)` declares an asset (reload-aware like models). `.svg` as a glTF
+  material texture: Slug on the render thread via `CanvasTarget` (3 s timeout, JSVG raster fallback), `name@1024.svg` = longest side px (default 512). Vendored: JSVG 2.2.0 (MIT,
+  `vendor/jsvg`, package-relocated, Swing / OSGi / SPI stripped, gradient + mask accessors, `Output.isolatesClipPaths`)
+  and the Slug reference shaders (MIT, ported to `canvas.frag`; credit in `vendor/slug`). GPU path: fills, strokes, text
+  (AWT glyph outlines), solid / linear / radial paints incl. focal point, clip paths. Filters, masks, patterns and raster
+  images become raster islands (JSVG at up to 8x / 1536 px, textured quads in z-order; re-baked at higher scale when drawn larger, as a grid of 4096 px tiles past 32 px per unit), as do
+  groups with `opacity < 1`. Baked data is cached on disk. A viewport clip that holds a shape no longer goes through `Area` (it multiplied curve counts, differently on Java 17 and 21: dense outline 3.0 -> 0.8 ms). Islands re-bake at higher resolution when drawn larger. Own stroker, dashes included (no Java2D loop-cancellation ticks; Java2D's outline only when ours would exceed 4x its segments, or with `-Dgemrender.svg.fastStrokes=true`). Rotated / skewed draws use 2x2 subpixel Slug rays (45 deg coverage error 9e-4 -> 2.5e-4). Slug texture on reserved unit 7. `CanvasTarget.own(texture)` keeps a foreign texture's sampler
+  state on 26.1.
+
 ## 0.1.25
 
 - `NativeImage.read` decodes WebP bytes behind any resource path (a `.png` name stays valid): `WebpImages` + `NativeImageReadMixin`,

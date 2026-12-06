@@ -137,6 +137,11 @@ if (project.hasProperty('directinterleave')) {
     props.put 'gemrender.directinterleave', 'true'
 }
 
+if (project.hasProperty('svgSpike')) {
+    props.put 'gemrender.svgspike', 'true'
+    props.put 'gemrender.canvasgpu', 'true'
+}
+
 if (project.hasProperty('spike')) {
     props.put 'gemrender.autospike', project.property('spike').toString()
 }

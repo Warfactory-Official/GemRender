@@ -9,6 +9,7 @@ import com.wf.gemrender.gltf.GemRenderPartsModel;
 import com.wf.gemrender.gltf.GltfImporter;
 import com.wf.gemrender.render.MorphBuffer;
 import com.wf.gemrender.texture.ModelTextures;
+import com.wf.gemrender.vector.SvgImages;
 import com.wf.gemrender.vendor.jgltf.GltfResourceHook;
 //? if fabric {
 /*import java.util.Optional;
@@ -249,6 +250,7 @@ public final class GemRenderModels {
         MODELS.quiesce();
         PARTS.quiesce();
         BUILT.quiesce();
+        SvgImages.quiesce();
 
         MorphBuffer.getInstance().reset();
         GltfResourceHook.clearCache();
@@ -256,6 +258,7 @@ public final class GemRenderModels {
         MODELS.reload();
         PARTS.reload();
         BUILT.reload();
+        SvgImages.reload();
     }
 
     private static void dispose(ResourceLocation id, GemRenderGltfModel model) {
