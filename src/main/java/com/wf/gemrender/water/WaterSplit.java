@@ -64,6 +64,8 @@ public final class WaterSplit {
 
     private boolean absorbanceFrame;
 
+    private final Bloom bloom = new Bloom();
+
     private boolean waveletFrame;
 
     private boolean oitDrawsThisFrame;
@@ -192,6 +194,7 @@ public final class WaterSplit {
 
             if (absorbanceFrame) {
                 programs.drawAbsorbanceBehind(absorbance);
+                bloom.apply(absorbance);
             }
             if (waveletFrame) {
                 programs.drawBehind(oit.accumulate, frontTexture, oit.depthBounds, oit.coefficients,
@@ -295,6 +298,7 @@ public final class WaterSplit {
             GlStateManager._depthFunc(GL_ALWAYS);
 
             programs.drawAbsorbanceComposite(absorbance, oit.depthBounds);
+            bloom.apply(absorbance);
         } finally {
             compositeState.restore();
             Vanilla.bindWrite(Minecraft.getInstance()

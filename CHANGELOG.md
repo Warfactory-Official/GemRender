@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Bloom of glow emission (`ParticleModels.glowing`, glow absorbance materials). `water/Bloom`: absorbance emission (whole stack;
+  reduced frames add the 1/factor layer) -> Karis-weighted half-res prefilter -> 13-tap downsample chain (<= 6 levels, min 4 px) ->
+  tent upsample accumulating back up -> added to the composite target at the behind / composite stage. No glow frame => no pass.
+  `-Dgemrender.bloom=false` off, `-Dgemrender.bloomIntensity` (default 0.6). Emission glow in front of water: bloom lands before
+  the water draws (dimmed there). `BloomGlTest` (glTest) runs the shipped shaders on a single texel.
+
 ## 0.1.27
 
 - SVG. `Canvas.svg(SvgImage, x0, y0, x1, y1, tint)`: one quad per filled shape, coverage per pixel from the shape's

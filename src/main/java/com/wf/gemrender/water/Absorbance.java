@@ -56,6 +56,8 @@ public final class Absorbance {
     private volatile MaterialShaders[] shaders = new MaterialShaders[0];
     private volatile MaterialShaders[] glowShaders = new MaterialShaders[0];
     private boolean sawAbsorbance;
+    private boolean sawGlow;
+    private boolean glowFrame;
     private boolean sawOther;
     private boolean present;
     private boolean exclusive;
@@ -158,6 +160,9 @@ public final class Absorbance {
     public void observe(Material material) {
         int mine = routeOf(material);
 
+        if (mine == GLOW) {
+            sawGlow = true;
+        }
         if (mine != WAVELET) {
             sawAbsorbance = true;
         } else {
@@ -185,6 +190,8 @@ public final class Absorbance {
     public void beginFrame() {
         present = ENABLED && sawAbsorbance;
         exclusive = present && !sawOther;
+        glowFrame = present && sawGlow;
+        sawGlow = false;
 
         sawAbsorbance = false;
         sawOther = false;
@@ -330,6 +337,16 @@ public final class Absorbance {
 
     public boolean present() {
         return present;
+    }
+
+    /** This frame drew glow materials: {@link #emissionTexture()} holds their emission. */
+    public boolean glowFrame() {
+        return glowFrame;
+    }
+
+    /** Reduced frame: the 1/{@link #frameFactor()} layer's emission (the full-res one holds the sub-band sprites). */
+    int reducedEmissionTexture() {
+        return reduced.emissionTexture();
     }
 
     public boolean exclusive() {
