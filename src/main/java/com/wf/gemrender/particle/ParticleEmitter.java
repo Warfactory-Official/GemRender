@@ -87,13 +87,16 @@ public final class ParticleEmitter {
      * A {@link GemRenderParticleTypes#DECAL}: flat on the plane through {@code (x, y, z)} facing
      * {@code (normalX, normalY, normalZ)}, rolled by {@code roll}. Never swept, never moves.
      *
+     * @return absolute {@link ParticleBuffer} slot written ({@link ParticleBuffer#clearSlot} takes it); -1 => not
+     *         written (closed, life not positive)
      * @throws IllegalArgumentException {@code (x, y, z)} more than {@link #DECAL_REACH} from {@link #origin()} on
      *                                  any axis
      */
-    public void spawnDecal(double x, double y, double z, double normalX, double normalY, double normalZ, float life,
-                           float sizeScale, float roll, int look) {
+    public int spawnDecal(double x, double y, double z, double normalX, double normalY, double normalZ, float life,
+                          float sizeScale, float roll, int look) {
         requireDecalReach(origin, x, y, z);
-        write(x, y, z, normalX, normalY, normalZ, sizeScale, roll, 1.0f, ParticleCollision.none(life), look, false);
+        return write(x, y, z, normalX, normalY, normalZ, sizeScale, roll, 1.0f, ParticleCollision.none(life), look,
+                false);
     }
 
     static void requireDecalReach(Vec3i origin, double x, double y, double z) {
@@ -182,24 +185,26 @@ public final class ParticleEmitter {
         return probe;
     }
 
-    private void write(double x, double y, double z, double velocityX, double velocityY, double velocityZ,
-                       float sizeScale, float spinPhase, float tintScale, ParticleCollision.Contact contact,
-                       int look, boolean thin) {
+    /** Returns the absolute slot written; -1 => none. */
+    private int write(double x, double y, double z, double velocityX, double velocityY, double velocityZ,
+                      float sizeScale, float spinPhase, float tintScale, ParticleCollision.Contact contact,
+                      int look, boolean thin) {
         if (closed || contact.life() <= 0.0f) {
-            return;
+            return -1;
         }
         float keep = thin ? ParticleThinning.keep(x, y, z, style, sizeScale) : 1.0f;
         if (keep < 1.0f) {
             if (ParticleThinning.drop(keep)) {
-                return;
+                return -1;
             }
             sizeScale *= (float) (1.0 / Math.sqrt(keep));
         }
 
         float now = ParticleClock.seconds();
+        int slot = base + cursor;
 
         ParticleBuffer.getInstance()
-                .write(base + cursor,
+                .write(slot,
                         (float) (x - origin.getX()),
                         (float) (y - origin.getY()),
                         (float) (z - origin.getZ()),
@@ -210,6 +215,7 @@ public final class ParticleEmitter {
 
         cursor = (cursor + 1) % capacity;
         latestDeath = Math.max(latestDeath, now + contact.life());
+        return slot;
     }
 
     public boolean isIdle() {

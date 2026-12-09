@@ -16,11 +16,17 @@ uniform float _gr_znear;
 uniform float _gr_zfar;
 
 uniform bool _gr_opaquePass;
+uniform bool _gr_outline;
+uniform bool _gr_glint;
+uniform sampler2D _gr_glintTex;
+uniform mat4 _gr_glintMatrix;
+uniform float _gr_glintAlpha;
 uniform vec4 _gr_focusA;
 uniform vec4 _gr_focusB;
 uniform vec4 _gr_focusC;
 
 in vec3 _gr_posedPos;
+in vec2 _gr_glintCoord;
 in vec2 _gr_texCoord;
 in vec2 _gr_lightCoord;
 in vec4 _gr_tint;
@@ -70,6 +76,20 @@ void main() {
 
     if (colour.a <= _gr_alphaCutoff) {
         discard;
+    }
+    if (_gr_outline) {
+        _gr_fragColor = vec4(_gr_tint.rgb, 1.0);
+        return;
+    }
+    if (_gr_glint) {
+        vec4 glint = texture(_gr_glintTex, (_gr_glintMatrix * vec4(_gr_glintCoord, 0.0, 1.0)).xy);
+        if (glint.a < 0.1) {
+            discard;
+        }
+        // Blend (SRC_COLOR, ONE): zero leaves the other targets as they are.
+        _gr_fragColor = vec4(glint.rgb * _gr_glintAlpha, glint.a);
+        _gr_rearOut = vec4(0.0);
+        return;
     }
     if (_gr_sceneTest) {
         float n = 2.0 * gl_FragCoord.z - 1.0;

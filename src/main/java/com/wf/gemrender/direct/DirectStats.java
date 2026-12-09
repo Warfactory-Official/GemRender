@@ -1,5 +1,6 @@
 package com.wf.gemrender.direct;
 
+import com.wf.gemrender.render.BoneBuffer;
 import com.wf.gemrender.water.GpuPassTimer;
 
 import java.util.EnumMap;
@@ -70,6 +71,10 @@ public final class DirectStats {
 
     public static void reset() {
         submitNanos = 0;
+        BoneBuffer.direct()
+                .resetStats();
+        InstanceRing.resetDirectStats();
+        InstanceCull.resetStats();
         for (Counters counters : PASSES.values()) {
             counters.timer.reset();
             counters.flushes = 0;
@@ -108,7 +113,13 @@ public final class DirectStats {
                             counters.timer.meanCpuNanos() / 1000.0));
         }
 
-        out.append(String.format(Locale.ROOT, " submitTotal=%dus", submitNanos / 1000));
+        out.append(String.format(Locale.ROOT, " submitTotal=%dus ", submitNanos / 1000))
+                .append(BoneBuffer.direct()
+                        .stats())
+                .append(' ')
+                .append(InstanceRing.directStats())
+                .append(' ')
+                .append(InstanceCull.stats());
         return out.isEmpty() ? "idle" : out.toString();
     }
 

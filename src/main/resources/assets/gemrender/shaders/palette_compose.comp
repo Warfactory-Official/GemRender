@@ -1,0 +1,123 @@
+#version 430
+
+// One workgroup per job. x = kind (0 copy, 1 compose), y = heap float offset, z = input float offset,
+// w = copy: float count | compose: rig word offset.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 11) writeonly buffer Heap {
+    float heap[];
+};
+
+layout(std430, binding = 12) readonly buffer Jobs {
+    ivec4 jobs[];
+};
+
+layout(std430, binding = 13) readonly buffer Inputs {
+    float inputs[];
+};
+
+// Rig: nodes, joints, fixed, 0 | order[nodes] | parent[nodes] | fixedIndex[nodes] | fixed mat4[fixed]
+// | (paletteSlot, nodeSlot)[joints] | inverseBind mat4[joints]
+layout(std430, binding = 14) readonly buffer Rigs {
+    uint rigs[];
+};
+
+uniform int _gr_jobBase;
+
+// MAX_JOINTS
+shared mat4 nodes[256];
+
+mat4 rigMatrix(uint at) {
+    mat4 m;
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            m[c][r] = uintBitsToFloat(rigs[at + uint(c * 4 + r)]);
+        }
+    }
+    return m;
+}
+
+// JOML Matrix4f.translationRotateScale, operation for operation: bitwise equal to the CPU compose, any |q|.
+mat4 trs(int at) {
+    float tx = inputs[at], ty = inputs[at + 1], tz = inputs[at + 2];
+    float qx = inputs[at + 3], qy = inputs[at + 4], qz = inputs[at + 5], qw = inputs[at + 6];
+    float sx = inputs[at + 7], sy = inputs[at + 8], sz = inputs[at + 9];
+    precise float dqx = qx + qx, dqy = qy + qy, dqz = qz + qz;
+    precise float q00 = dqx * qx, q11 = dqy * qy, q22 = dqz * qz;
+    precise float q01 = dqx * qy, q02 = dqx * qz, q03 = dqx * qw;
+    precise float q12 = dqy * qz, q13 = dqy * qw, q23 = dqz * qw;
+    precise mat4 m = mat4(
+            sx - (q11 + q22) * sx, (q01 + q23) * sx, (q02 - q13) * sx, 0.0,
+            (q01 - q23) * sy, sy - (q22 + q00) * sy, (q12 + q03) * sy, 0.0,
+            (q02 + q13) * sz, (q12 - q03) * sz, sz - (q11 + q00) * sz, 0.0,
+            tx, ty, tz, 1.0);
+    return m;
+}
+
+// JOML Matrix4f.mulAffine (Math.fma unfused: a * b + c), operation for operation.
+mat4 mulAffine(mat4 a, mat4 b) {
+    precise mat4 d;
+    for (int c = 0; c < 3; c++) {
+        for (int r = 0; r < 3; r++) {
+            d[c][r] = a[0][r] * b[c][0] + (a[1][r] * b[c][1] + a[2][r] * b[c][2]);
+        }
+        d[c][3] = a[c][3];
+    }
+    for (int r = 0; r < 3; r++) {
+        d[3][r] = a[0][r] * b[3][0] + (a[1][r] * b[3][1] + (a[2][r] * b[3][2] + a[3][r]));
+    }
+    d[3][3] = a[3][3];
+    return d;
+}
+
+void store(int at, mat4 m) {
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            heap[at + c * 4 + r] = m[c][r];
+        }
+    }
+}
+
+void main() {
+    ivec4 job = jobs[_gr_jobBase + int(gl_WorkGroupID.x)];
+    int t = int(gl_LocalInvocationID.x);
+    bool compose = job.x == 1;
+
+    uint rig = uint(job.w);
+    int nodeCount = compose ? int(rigs[rig]) : 0;
+    int jointCount = compose ? int(rigs[rig + 1u]) : 0;
+    uint order = rig + 4u;
+    uint parents = order + uint(nodeCount);
+    uint fixedIndex = parents + uint(nodeCount);
+    uint fixedMatrices = fixedIndex + uint(nodeCount);
+    uint pairs = fixedMatrices + (compose ? rigs[rig + 2u] : 0u) * 16u;
+    uint inverseBind = pairs + uint(jointCount) * 2u;
+
+    // Hierarchy is sequential; nodes <= 256.
+    if (compose && t == 0) {
+        for (int k = 0; k < nodeCount; k++) {
+            int slot = int(rigs[order + uint(k)]);
+            int parent = int(rigs[parents + uint(slot)]);
+            int fixedAt = int(rigs[fixedIndex + uint(slot)]);
+            mat4 local = fixedAt >= 0 ? rigMatrix(fixedMatrices + uint(fixedAt) * 16u) : trs(job.z + slot * 10);
+            nodes[slot] = parent < 0 ? local : mulAffine(nodes[parent], local);
+        }
+    }
+    memoryBarrierShared();
+    barrier();
+
+    if (compose) {
+        for (int s = t; s < nodeCount; s += 64) {
+            store(job.y + s * 16, nodes[s]);
+        }
+        for (int j = t; j < jointCount; j += 64) {
+            int slot = int(rigs[pairs + uint(j) * 2u]);
+            int node = int(rigs[pairs + uint(j) * 2u + 1u]);
+            store(job.y + slot * 16, mulAffine(nodes[node], rigMatrix(inverseBind + uint(j) * 16u)));
+        }
+    } else {
+        for (int i = t; i < job.w; i += 64) {
+            heap[job.y + i] = inputs[job.z + i];
+        }
+    }
+}

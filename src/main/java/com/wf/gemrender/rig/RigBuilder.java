@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Builds a rigged asset out of loose meshes and a skeleton declared in code.
@@ -87,6 +88,7 @@ public final class RigBuilder {
     private final List<Integer> parents = new ArrayList<>();
     private final List<float[]> transforms = new ArrayList<>();
     private final List<Attachment> attachments = new ArrayList<>();
+    private final List<SlotAttachment> slotAttachments = new ArrayList<>();
     @Nullable
     private NodeTable table;
     private List<ResourceLocation> skins = List.of();
@@ -250,6 +252,24 @@ public final class RigBuilder {
     }
 
     /**
+     * A mesh drawn on the direct path only, its texture bound per submit through
+     * {@link com.wf.gemrender.direct.TextureSlots} under {@code textureSlot}
+     * ({@link GemRenderGltfModel#slotMeshes}). Geometry in the authored frame, as {@link #attach}.
+     *
+     * @param alphaCutoff texels at or below discarded; {@code 0} => opaque
+     */
+    public RigBuilder attachSlot(int slot, RigGeometry geometry, String textureSlot, float alphaCutoff,
+                                 boolean doubleSided) {
+        if (slot < 0 || slot >= boneNames.size()) {
+            throw new IllegalArgumentException(name + ": no bone in slot " + slot);
+        }
+        GltfMaterial material = new GltfMaterial(null, alphaCutoff > 0.0f ? GltfMaterial.AlphaMode.MASK
+                : GltfMaterial.AlphaMode.OPAQUE, alphaCutoff, doubleSided);
+        slotAttachments.add(new SlotAttachment(slot, geometry, textureSlot, material));
+        return this;
+    }
+
+    /**
      * Every group of a file, all on one bone: the shape a part exported on its own comes in.
      */
     public RigBuilder attachAll(int slot, Map<String, RigGeometry> groups, @Nullable Material material) {
@@ -314,7 +334,16 @@ public final class RigBuilder {
         return build(material, clips, new ArrayList<>(), String.valueOf(material.texture()));
     }
 
-    private GemRenderGltfModel build(Material colour, Map<String, GltfAnimation> clips,
+    /** Slot meshes only ({@link #attachSlot}): no Flywheel model, direct path only. */
+    public GemRenderGltfModel buildSlots(Map<String, GltfAnimation> clips) {
+        if (!attachments.isEmpty()) {
+            throw new IllegalStateException(name + ": buildSlots has no material for the " + attachments.size()
+                    + " plain attachment(s); use build(material, clips)");
+        }
+        return build(null, clips, new ArrayList<>(), "texture slots");
+    }
+
+    private GemRenderGltfModel build(@Nullable Material colour, Map<String, GltfAnimation> clips,
                                      List<ResourceLocation> ownedTextures, String describe) {
         NodeTable skeleton = table();
         GltfPaletteLayout layout = GltfPaletteLayout.ofNodes(skeleton);
@@ -342,14 +371,32 @@ public final class RigBuilder {
                             .vertexCount(), attachment.slot());
             MeshGeometry piece = bake(attachment.geometry(), rest[attachment.slot()], skinning, uv);
             bounds.add(piece.positions(), piece.vertexCount(), skinning);
-            byMaterial.computeIfAbsent(attachment.material() == null ? colour : attachment.material(),
+            Material material = attachment.material() == null ? colour : attachment.material();
+            byMaterial.computeIfAbsent(Objects.requireNonNull(material), unused -> new ArrayList<>())
+                    .add(piece);
+            vertices += piece.vertexCount();
+        }
+
+        Map<Map.Entry<String, GltfMaterial>, List<MeshGeometry>> bySlot = new LinkedHashMap<>();
+        for (SlotAttachment attachment : slotAttachments) {
+            VertexSkinning skinning = VertexSkinning.rigid(attachment.geometry()
+                    .vertexCount(), attachment.slot());
+            MeshGeometry piece = bake(attachment.geometry(), rest[attachment.slot()], skinning, SpriteUv.IDENTITY);
+            bounds.add(piece.positions(), piece.vertexCount(), skinning);
+            bySlot.computeIfAbsent(Map.entry(attachment.textureSlot(), attachment.material()),
                             unused -> new ArrayList<>())
                     .add(piece);
             vertices += piece.vertexCount();
         }
 
-        if (byMaterial.isEmpty()) {
+        if (byMaterial.isEmpty() && bySlot.isEmpty()) {
             throw new IllegalStateException(name + " has bones but no geometry, so nothing would ever draw");
+        }
+        List<GemRenderGltfModel.SlotMesh> slotMeshes = new ArrayList<>();
+        for (Map.Entry<Map.Entry<String, GltfMaterial>, List<MeshGeometry>> group : bySlot.entrySet()) {
+            slotMeshes.add(new GemRenderGltfModel.SlotMesh(group.getKey()
+                    .getKey(), group.getKey()
+                    .getValue(), new GltfMesh(MeshGeometry.concat(group.getValue()))));
         }
 
         List<Model.ConfiguredMesh> configured = new ArrayList<>();
@@ -369,7 +416,7 @@ public final class RigBuilder {
 
         return new GemRenderGltfModel(new SimpleModel(configured), layout, bounds.build(),
                 GltfMorphLayout.NONE, Map.copyOf(clips), sheet == null ? null : sheet.texture(),
-                ownedTextures, sheet == null ? List.of(VariantUv.NONE) : sheet.variants());
+                ownedTextures, sheet == null ? List.of(VariantUv.NONE) : sheet.variants(), -1, slotMeshes);
     }
 
     /**
@@ -417,5 +464,8 @@ public final class RigBuilder {
     }
 
     private record Attachment(int slot, RigGeometry geometry, @Nullable Material material) {
+    }
+
+    private record SlotAttachment(int slot, RigGeometry geometry, String textureSlot, GltfMaterial material) {
     }
 }

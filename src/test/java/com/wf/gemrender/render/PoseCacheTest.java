@@ -1,5 +1,11 @@
 package com.wf.gemrender.render;
 
+import com.wf.gemrender.gltf.MorphFixture;
+
+import java.lang.management.ManagementFactory;
+
+import com.sun.management.ThreadMXBean;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -147,8 +153,8 @@ class PoseCacheTest {
 				.isEqualTo(first);
 		assertThat(otherWalk).as("a different walk phase is a different pose")
 				.isNotEqualTo(first);
-		assertThat(otherBite).as("the same walk mid-bite is a different pose again")
-				.isNotEqualTo(first);
+		assertThat(otherBite).as("bite moves no rig node: keyed apart (evaluated), bones identical => one resident block")
+				.isEqualTo(first);
 
 		cache.endFrame();
 		assertThat(cache.requestsLastFrame()).isEqualTo(4);
@@ -166,8 +172,8 @@ class PoseCacheTest {
 		int whole = layered(cache, bounds, new GltfAnimation[] { walk, null }, 0.5f, 0.0f);
 		int damaged = layered(cache, bounds, new GltfAnimation[] { walk, damage }, 0.5f, 0.0f);
 
-		assertThat(damaged).as("a damage state is a different pose even at the same instant")
-				.isNotEqualTo(whole);
+		assertThat(damaged).as("keyed apart (evaluated twice), bones identical => one resident block")
+				.isEqualTo(whole);
 
 		cache.endFrame();
 		assertThat(cache.evaluationsLastFrame()).isEqualTo(2);
@@ -199,17 +205,22 @@ class PoseCacheTest {
 	}
 
 	@Test
-	@DisplayName("ending the frame drops every pose, because the bases it handed out are gone")
-	void endFrameInvalidates() {
+	@DisplayName("a pose asked again next frame is carried over unevaluated; one frame unasked => evaluated again")
+	void carriedOneFrame() {
 		PoseCache cache = cache();
 		SkinnedBounds bounds = bounds();
 		GltfAnimation clip = RigFixture.animation();
 
-		cache.pose(RigFixture.layout(), bounds, clip, 0.5f);
+		PoseCache.Pose first = cache.pose(RigFixture.layout(), bounds, clip, 0.5f);
 		cache.endFrame();
-		cache.pose(RigFixture.layout(), bounds, clip, 0.5f);
+		PoseCache.Pose carried = cache.pose(RigFixture.layout(), bounds, clip, 0.5f);
 		cache.endFrame();
+		assertThat(cache.evaluationsLastFrame()).isZero();
+		assertThat(carried).isSameAs(first);
 
+		cache.endFrame();
+		cache.pose(RigFixture.layout(), bounds, clip, 0.5f);
+		cache.endFrame();
 		assertThat(cache.evaluationsLastFrame()).isEqualTo(1);
 	}
 
@@ -403,5 +414,35 @@ class PoseCacheTest {
 
 	private static long blockPosAsLong(int x, int y, int z) {
 		return ((long) x & 0x3FFFFFF) << 38 | ((long) y & 0xFFF) | ((long) z & 0x3FFFFFF) << 12;
+	}
+	/** Bytes this thread allocates over 100 frames of 10 misses each, after 200 warm frames. */
+	private static long missBytes(GltfMorphLayout morphs) {
+		ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+		PoseCache cache = cache();
+		SkinnedBounds bounds = new SkinnedBounds.Builder().addBox(0, 0, 0, 0, 1, 1, 1).build();
+		GltfAnimation clip = MorphFixture.animation();
+		long before = 0;
+		for (int frame = 0; frame < 300; frame++) {
+			if (frame == 200) {
+				before = bean.getCurrentThreadAllocatedBytes();
+			}
+			for (int i = 0; i < 10; i++) {
+				cache.pose(MorphFixture.layout(), bounds, morphs, clip, (frame * 10 + i) * QUANTUM, 0);
+			}
+			cache.endFrame();
+		}
+		return bean.getCurrentThreadAllocatedBytes() - before;
+	}
+
+	@Test
+	@DisplayName("a morph pose miss reuses a pooled morph block: no more bytes than a miss without morphs")
+	void morphMissReusesBlock() {
+		GltfMorphLayout morphs = MorphFixture.morphLayout();
+		assertThat(morphs.blockFloats()).isPositive();
+		missBytes(morphs);
+		long without = missBytes(GltfMorphLayout.NONE);
+		long with = missBytes(morphs);
+		long block = 16L + 4L * morphs.blockFloats();
+		assertThat(with - without).as("1000 misses, %d B per block", block).isLessThan(1000L * block / 4);
 	}
 }

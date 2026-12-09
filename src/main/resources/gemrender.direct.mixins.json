@@ -11,6 +11,8 @@
     "HumanoidArmorLayerMixin",
     "ItemInHandRendererMixin",
     "LevelRendererMixin",
+    "LivingEntityRendererMixin",
+    "ModelPartMixin",
     "RenderSystemAccessor"
   ]
 }

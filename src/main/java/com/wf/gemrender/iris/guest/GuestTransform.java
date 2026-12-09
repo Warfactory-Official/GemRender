@@ -45,7 +45,7 @@ final class GuestTransform {
     /** Iris vertex input -> {@code guest.vert} value; cast through the declared type. */
     private static final Map<String, String> INPUTS = Map.ofEntries(
             Map.entry("iris_Position", "_gr_gPosition"),
-            Map.entry("iris_Color", "_gr_color"),
+            Map.entry("iris_Color", "_gr_gColor"),
             Map.entry("iris_Normal", "_gr_gNormal"),
             Map.entry("iris_UV0", "_gr_gUv"),
             Map.entry("iris_UV1", "_gr_gOverlay"),

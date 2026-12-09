@@ -5,6 +5,7 @@ import com.wf.gemrender.gltf.skin.VertexSkinning;
 import com.wf.gemrender.texture.SpriteUv;
 import java.util.Arrays;
 import com.wf.gemrender.vendor.jgltf.model.*;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
@@ -22,10 +23,15 @@ public final class MeshGeometry {
 
     private final int[] morphSets;
 
+    /** ARGB per vertex; null => white. */
+    @Nullable
+    private final int[] colors;
+
     private final Vector4fc boundingSphere;
 
     private MeshGeometry(int vertexCount, float[] positions, float[] normals, float[] texCoords,
-                         int[] indices, int[] packedJoints, float[] weightChannels, int[] morphSets) {
+                         int[] indices, int[] packedJoints, float[] weightChannels, int[] morphSets,
+                         @Nullable int[] colors) {
         this.vertexCount = vertexCount;
         this.positions = positions;
         this.normals = normals;
@@ -34,6 +40,7 @@ public final class MeshGeometry {
         this.packedJoints = packedJoints;
         this.weightChannels = weightChannels;
         this.morphSets = morphSets;
+        this.colors = colors;
         this.boundingSphere = computeBoundingSphere(positions, vertexCount);
     }
 
@@ -68,11 +75,17 @@ public final class MeshGeometry {
                 readOptional(primitive, "NORMAL", vertexCount, 3),
                 atlas(readOptional(primitive, "TEXCOORD_0", vertexCount, 2), vertexCount, uv),
                 readIndices(primitive, vertexCount),
-                packedJoints, weightChannels, morphSets);
+                packedJoints, weightChannels, morphSets, null);
     }
 
     public static MeshGeometry of(float[] positions, float[] normals, float[] texCoords, int[] indices,
                                   VertexSkinning skinning, SpriteUv uv, int morphSet) {
+        return of(positions, normals, texCoords, indices, skinning, uv, morphSet, null);
+    }
+
+    /** @param colors ARGB per vertex, multiplied into the texel (direct path only); null => white */
+    public static MeshGeometry of(float[] positions, float[] normals, float[] texCoords, int[] indices,
+                                  VertexSkinning skinning, SpriteUv uv, int morphSet, @Nullable int[] colors) {
         int vertexCount = positions.length / 3;
         if (skinning.vertexCount() != vertexCount) {
             throw new IllegalArgumentException("skinning covers " + skinning.vertexCount()
@@ -95,8 +108,12 @@ public final class MeshGeometry {
             Arrays.fill(morphSets, morphSet);
         }
 
+        if (colors != null && colors.length != vertexCount) {
+            throw new IllegalArgumentException("mesh has " + vertexCount + " vertices but " + colors.length
+                    + " colours");
+        }
         return new MeshGeometry(vertexCount, positions, normals, atlas(texCoords, vertexCount, uv), indices,
-                packedJoints, weightChannels, morphSets);
+                packedJoints, weightChannels, morphSets, colors);
     }
 
     public static MeshGeometry concat(List<MeshGeometry> parts) {
@@ -115,11 +132,13 @@ public final class MeshGeometry {
         int indexCount = 0;
         boolean anyNormals = false;
         boolean anyMorphs = false;
+        boolean anyColors = false;
         for (MeshGeometry part : parts) {
             vertices += part.vertexCount;
             indexCount += part.indices.length;
             anyNormals |= part.normals != null;
             anyMorphs |= part.morphSets != null;
+            anyColors |= part.colors != null;
         }
 
         float[] positions = new float[vertices * 3];
@@ -129,6 +148,7 @@ public final class MeshGeometry {
         int[] packedJoints = new int[vertices];
         float[] weightChannels = new float[vertices * BoneAttributeCodec.INFLUENCES];
         int[] morphSets = anyMorphs ? new int[vertices] : null;
+        int[] colors = anyColors ? new int[vertices] : null;
 
         int vertexBase = 0;
         int indexBase = 0;
@@ -155,6 +175,14 @@ public final class MeshGeometry {
                 System.arraycopy(part.morphSets, 0, morphSets, vertexBase, count);
             }
 
+            if (colors != null) {
+                if (part.colors != null) {
+                    System.arraycopy(part.colors, 0, colors, vertexBase, count);
+                } else {
+                    Arrays.fill(colors, vertexBase, vertexBase + count, -1);
+                }
+            }
+
             for (int i = 0; i < part.indices.length; i++) {
                 indices[indexBase + i] = part.indices[i] + vertexBase;
             }
@@ -168,7 +196,7 @@ public final class MeshGeometry {
         }
 
         return new MeshGeometry(vertices, positions, normals, texCoords, indices, packedJoints,
-                weightChannels, morphSets);
+                weightChannels, morphSets, colors);
     }
 
     private static AccessorModel require(MeshPrimitiveModel primitive, String attribute) {
@@ -321,6 +349,11 @@ public final class MeshGeometry {
 
     public int morphSet(int vertex) {
         return morphSets == null ? 0 : morphSets[vertex];
+    }
+
+    /** ARGB; white when the mesh has no colours. */
+    public int color(int vertex) {
+        return colors == null ? -1 : colors[vertex];
     }
 
     public float[] positions() {

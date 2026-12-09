@@ -202,10 +202,8 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 		return stack;
 	}
 
-	// hasFoil and outlineColor are deliberately ignored. A GemRender model is drawn whole with its own
-	// materials through its own program: there is no vanilla render type to layer a glint over and no
-	// outline buffer to write into, the same as on every earlier version where this hook was not given
-	// them either.
+	// hasFoil: glint from ItemAppearance.glint, as on every version. outlineColor ignored: no outline
+	// buffer to write into.
 	@Override
 	public void submit(@Nullable ItemStack stack, PoseStack pose, SubmitNodeCollector collector,
 			int light, int overlay, boolean hasFoil, int outlineColor) {
@@ -283,11 +281,13 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
      * should: a slot it keeps.
      */
     public boolean animates(ItemStack stack, ItemDisplayContext context) {
-        return appearance.clip(stack, context) != null
+        return appearance.clip(stack, context) != null || appearance.glint(stack, context)
                 || appearance.blend(stack, context, Vanilla.partialTick(), blend.clear()) && blend.moves();
     }
 
     private static final Object NOT_LOADED = new Object();
+
+    private static final DrawLook ITEM_GLINT = DrawLook.of(true, false, -1, DrawLook.Glint.ITEM);
 
     /**
      * 26.1 GUI item atlas key element: the model instance drawn. A slot drawn before the import finished
@@ -306,6 +306,7 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
         }
 
         float partialTick = Vanilla.partialTick();
+        DrawLook look = appearance.glint(stack, context) ? ITEM_GLINT : DrawLook.BODY;
 
         pose.pushPose();
         try {
@@ -327,13 +328,13 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
             if (appearance.blend(stack, context, partialTick, blend.clear())) {
                 DirectRenderer.submit(model, blend, pose.last()
                                 .pose(), light, overlay, appearance.tint(stack, context), passFor(context),
-                        appearance.variant(stack, context), appearance.slots(stack, context));
+                        appearance.variant(stack, context), appearance.slots(stack, context), look);
             } else {
                 DirectRenderer.submit(model, appearance.clip(stack, context),
                         appearance.seconds(stack, context, partialTick), pose.last()
                                 .pose(),
                         light, overlay, appearance.tint(stack, context), passFor(context),
-                        appearance.variant(stack, context), appearance.slots(stack, context));
+                        appearance.variant(stack, context), appearance.slots(stack, context), look);
             }
         } finally {
             pose.popPose();

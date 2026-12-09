@@ -3,7 +3,7 @@ package com.wf.gemrender.asset;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.bedrock.BedrockImporter;
 import com.wf.gemrender.direct.ArmorRig;
-import com.wf.gemrender.direct.GemRenderArmorModel;
+import com.wf.gemrender.direct.ArmorAppearances;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
 import com.wf.gemrender.gltf.GemRenderPartsModel;
 import com.wf.gemrender.gltf.GltfImporter;
@@ -154,15 +154,15 @@ public final class GemRenderModels {
     }
 
     /**
-     * {@code asset} to be worn through {@link com.wf.gemrender.direct.GemRenderArmorModel}: imported with the
+     * {@code asset} to be worn through {@link com.wf.gemrender.direct.ArmorAppearances}: imported with the
      * installed {@link com.wf.gemrender.direct.ArmorRig}'s patch (none => plain import). Id = {@code asset} path +
      * {@code /armor}.
      */
     public static ModelCache.Handle<GemRenderGltfModel> armor(ResourceLocation asset) {
         return built(asset.withPath(asset.getPath() + "/armor"), id -> {
-            ArmorRig rig = GemRenderArmorModel.rig();
+            ArmorRig rig = ArmorAppearances.rig();
             return GltfImporter.load(asset, id, List.of(Map.of()), rig == null ? null
-                    : r -> rig.patch(r, GemRenderArmorModel.DEFAULT_BONES));
+                    : r -> rig.patch(r, ArmorRig.DEFAULT_BONES));
         });
     }
 

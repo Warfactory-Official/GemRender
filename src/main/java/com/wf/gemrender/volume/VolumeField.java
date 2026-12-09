@@ -34,6 +34,16 @@ public final class VolumeField {
 
     private ByteBuffer staging;
 
+    /** Voxel-space boxes {@code (ax, ay, az, bx, by, bz)} since {@link #begin}. */
+    private float[] boxes = new float[6 * 16];
+
+    private int boxCount;
+
+    /** Committed boxes for {@link VolumeCompute}; null => {@link #staging} holds the CPU raster. */
+    private float[] committedBoxes;
+
+    private int committedCount;
+
     private volatile boolean pending;
 
     private volatile boolean closed;
@@ -81,17 +91,40 @@ public final class VolumeField {
         spanX = Math.max(x1 - x0, 1.0e-3);
         spanY = Math.max(y1 - y0, 1.0e-3);
         spanZ = Math.max(z1 - z0, 1.0e-3);
-        Arrays.fill(coverage, 0.0f);
+        boxCount = 0;
     }
 
     public void addBox(double x0, double y0, double z0, double x1, double y1, double z1) {
-        float ax = voxel(x0, minX, spanX);
-        float ay = voxel(y0, minY, spanY);
-        float az = voxel(z0, minZ, spanZ);
-        float bx = voxel(x1, minX, spanX);
-        float by = voxel(y1, minY, spanY);
-        float bz = voxel(z1, minZ, spanZ);
+        if ((boxCount + 1) * 6 > boxes.length) {
+            boxes = Arrays.copyOf(boxes, boxes.length * 2);
+        }
+        int at = boxCount++ * 6;
+        boxes[at] = voxel(x0, minX, spanX);
+        boxes[at + 1] = voxel(y0, minY, spanY);
+        boxes[at + 2] = voxel(z0, minZ, spanZ);
+        boxes[at + 3] = voxel(x1, minX, spanX);
+        boxes[at + 4] = voxel(y1, minY, spanY);
+        boxes[at + 5] = voxel(z1, minZ, spanZ);
+    }
 
+    /** CPU raster of {@code count} voxel-space boxes into {@code coverage}: {@code volume_field.comp}'s arithmetic. */
+    static void raster(float[] boxes, int count, float[] coverage, float[] scratch) {
+        Arrays.fill(coverage, 0.0f);
+        for (int i = 0; i < count; i++) {
+            splat(coverage, boxes[i * 6], boxes[i * 6 + 1], boxes[i * 6 + 2], boxes[i * 6 + 3], boxes[i * 6 + 4],
+                    boxes[i * 6 + 5]);
+        }
+        pass(coverage, scratch, 1);
+        pass(scratch, coverage, TILE);
+        pass(coverage, scratch, TILE * TILE);
+        System.arraycopy(scratch, 0, coverage, 0, VOXELS);
+    }
+
+    static byte quantize(float coverage) {
+        return (byte) Math.round(Math.min(1.0f, Math.max(0.0f, coverage)) * 255.0f);
+    }
+
+    private static void splat(float[] coverage, float ax, float ay, float az, float bx, float by, float bz) {
         int lowX = Math.max(BORDER, (int) Math.floor(ax));
         int lowY = Math.max(BORDER, (int) Math.floor(ay));
         int lowZ = Math.max(BORDER, (int) Math.floor(az));
@@ -127,20 +160,32 @@ public final class VolumeField {
             return;
         }
 
-        blur();
+        boolean gpu = VolumeCompute.available();
+        if (!gpu) {
+            raster(boxes, boxCount, coverage, scratch);
+        }
 
         synchronized (this) {
             if (closed) {
                 return;
             }
-            if (staging == null) {
-                staging = MemoryUtil.memAlloc(VOXELS);
+            if (gpu) {
+                if (committedBoxes == null || committedBoxes.length < boxCount * 6) {
+                    committedBoxes = new float[Math.max(boxCount * 6, 6 * 16)];
+                }
+                System.arraycopy(boxes, 0, committedBoxes, 0, boxCount * 6);
+                committedCount = boxCount;
+            } else {
+                committedBoxes = null;
+                if (staging == null) {
+                    staging = MemoryUtil.memAlloc(VOXELS);
+                }
+                for (int i = 0; i < VOXELS; i++) {
+                    staging.put(i, quantize(coverage[i]));
+                }
+                staging.position(0)
+                        .limit(VOXELS);
             }
-            for (int i = 0; i < VOXELS; i++) {
-                staging.put(i, (byte) Math.round(Math.min(1.0f, Math.max(0.0f, coverage[i])) * 255.0f));
-            }
-            staging.position(0)
-                    .limit(VOXELS);
         }
 
         pending = true;
@@ -157,7 +202,10 @@ public final class VolumeField {
             return;
         }
         pending = false;
-        if (staging != null) {
+        if (committedBoxes != null) {
+            VolumeAtlas.getInstance()
+                    .build(tile, committedBoxes, committedCount);
+        } else if (staging != null) {
             staging.position(0)
                     .limit(VOXELS);
             VolumeAtlas.getInstance()
@@ -179,10 +227,4 @@ public final class VolumeField {
                 .release(tile);
     }
 
-    private void blur() {
-        pass(coverage, scratch, 1);
-        pass(scratch, coverage, TILE);
-        pass(coverage, scratch, TILE * TILE);
-        System.arraycopy(scratch, 0, coverage, 0, VOXELS);
-    }
 }

@@ -2,7 +2,7 @@
 
 #define GEMRENDER_LIGHTS
 
-// _grl_cameraFrac.w = Lights.IrView ordinal; _grl_lights[i*5+4].y = 1 => IR light, .z = falloff softening radius m (floor 1).
+// _grl_cameraFrac.w = Lights.IrView ordinal; _grl_lights[i*5+4].y = 1 => IR light, .z = falloff softening radius m (floor 1), .w = spot sin(outer).
 // _grl_night.x = night-sky irradiance on fully sky-lit surfaces, IR/NV channel only (Lights.nightSky).
 // _grl_night.y = far light count; _grl_far = their light indices (LOD terrain, no section grid there).
 layout(std140) uniform GemRenderLights {

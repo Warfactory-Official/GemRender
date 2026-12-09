@@ -12,6 +12,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
@@ -31,8 +32,11 @@ public final class PoseCache {
             Float.parseFloat(System.getProperty("gemrender.posequantum",
                     Float.toString(DEFAULT_QUANTUM_SECONDS))));
     private final float quantumSeconds;
-    private final Map<Key, Pose> poses = new ConcurrentHashMap<>();
-    private final Map<BlendKey, Pose> blended = new ConcurrentHashMap<>();
+    private Map<Key, Pose> poses = new ConcurrentHashMap<>();
+    private Map<BlendKey, Pose> blended = new ConcurrentHashMap<>();
+    /** Last frame's poses: a key asked again is carried over (resident palette, no evaluation). */
+    private Map<Key, Pose> previousPoses = new ConcurrentHashMap<>();
+    private Map<BlendKey, Pose> previousBlended = new ConcurrentHashMap<>();
     /**
      * Palettes, by size, reused frame to frame.
      *
@@ -44,6 +48,8 @@ public final class PoseCache {
      * allocates nothing.
      */
     private final Map<Integer, Queue<Matrix4f[]>> palettes = new ConcurrentHashMap<>();
+    /** {@link Pose#morphBlock}s reused like {@link #palettes}. */
+    private final MorphPool morphBlocks = new MorphPool();
     private final ThreadLocal<Local> local = ThreadLocal.withInitial(Local::new);
     private final AtomicInteger requests = new AtomicInteger();
     private final AtomicInteger evaluations = new AtomicInteger();
@@ -83,7 +89,8 @@ public final class PoseCache {
      * {@link GltfPaletteLayout} by identity, {@linkplain GltfAnimation#equals equal} clips, the same lod,
      * and times that round into one bucket of {@link #quantumSeconds(int)}. Anything else is a miss and
      * costs a full palette evaluation, so <b>the caller decides the cost of the frame by choosing what it
-     * passes as the time</b>. Sharing lasts a frame; {@link #endFrame()} clears the table.
+     * passes as the time</b>. A key asked again the next frame is carried over without evaluation; one
+     * not asked for a frame is dropped at {@link #endFrame()}.
      *
      * <p>That makes a continuous per-instance clock the one thing to avoid. A value integrated per
      * instance -- elapsed time in a state, distance travelled, an accumulating angle -- lands every
@@ -160,8 +167,11 @@ public final class PoseCache {
         if (hit != null) {
             return hit;
         }
-        return blended.computeIfAbsent(probe.copy(), key -> evaluate(key, layout, bounds, morphs, thread,
-                new Pose(borrowPalette(layout.size()))));
+        return blended.computeIfAbsent(probe.copy(), key -> {
+            Pose carried = previousBlended.remove(key);
+            return carried != null ? carry(carried, morphs) : evaluate(key, layout, bounds, morphs, thread,
+                    new Pose(borrowPalette(layout.size())));
+        });
     }
 
     /**
@@ -198,7 +208,10 @@ public final class PoseCache {
             return hit;
         }
 
-        return poses.computeIfAbsent(probe.copy(), key -> evaluate(key, bounds, morphs, thread));
+        return poses.computeIfAbsent(probe.copy(), key -> {
+            Pose carried = previousPoses.remove(key);
+            return carried != null ? carry(carried, morphs) : evaluate(key, bounds, morphs, thread);
+        });
     }
 
     private Pose evaluate(Key key, SkinnedBounds bounds, GltfMorphLayout morphs, Local thread) {
@@ -229,11 +242,26 @@ public final class PoseCache {
         pose.morphBase = morphBlock == null ? 0
                 : BoneBuffer.getInstance()
                 .addMorphBlock(morphBlock, morphs.blockFloats());
+        if (morphBlock != null) {
+            int floats = morphs.blockFloats();
+            if (pose.morphBlock == null || pose.morphBlock.length != floats) {
+                pose.morphBlock = morphBlocks.borrow(floats);
+            }
+            System.arraycopy(morphBlock, 0, pose.morphBlock, 0, floats);
+        }
         pose.layout = layout;
 
         FrameCost.getInstance()
                 .addPoseNanos(System.nanoTime() - startNanos);
 
+        return pose;
+    }
+
+    /** Last frame's pose re-staged: content-equal => resident bone block, nothing evaluated or sent. */
+    private Pose carry(Pose pose, GltfMorphLayout morphs) {
+        BoneBuffer bones = BoneBuffer.getInstance();
+        pose.boneBase = bones.addPalette(pose.palette, pose.layout.size());
+        pose.morphBase = pose.morphBlock == null ? 0 : bones.addMorphBlock(pose.morphBlock, morphs.blockFloats());
         return pose;
     }
 
@@ -259,17 +287,32 @@ public final class PoseCache {
         return fresh;
     }
 
+    private void recycle(Pose pose) {
+        palettes.computeIfAbsent(pose.palette.length, ignored -> new ConcurrentLinkedQueue<>())
+                .add(pose.palette);
+        if (pose.morphBlock != null) {
+            morphBlocks.give(pose.morphBlock);
+        }
+    }
+
+    /** {@link FrameBoundary} only; also the world {@link BoneBuffer}'s frame boundary. */
     public void endFrame() {
-        for (Pose pose : poses.values()) {
-            palettes.computeIfAbsent(pose.palette.length, ignored -> new ConcurrentLinkedQueue<>())
-                    .add(pose.palette);
+        BoneBuffer.getInstance()
+                .endFrame();
+        for (Pose pose : previousPoses.values()) {
+            recycle(pose);
         }
-        for (Pose pose : blended.values()) {
-            palettes.computeIfAbsent(pose.palette.length, ignored -> new ConcurrentLinkedQueue<>())
-                    .add(pose.palette);
+        for (Pose pose : previousBlended.values()) {
+            recycle(pose);
         }
-        poses.clear();
-        blended.clear();
+        previousPoses.clear();
+        previousBlended.clear();
+        Map<Key, Pose> swapPoses = previousPoses;
+        previousPoses = poses;
+        poses = swapPoses;
+        Map<BlendKey, Pose> swapBlended = previousBlended;
+        previousBlended = blended;
+        blended = swapBlended;
         frame++;
         requestsLastFrame = requests.getAndSet(0);
         evaluationsLastFrame = evaluations.getAndSet(0);
@@ -319,6 +362,7 @@ public final class PoseCache {
     public static final class Pose {
         private final Vector4f sphere = new Vector4f();
         private final Matrix4f[] palette;
+        private float[] morphBlock;
         private int boneBase;
         private int morphBase;
         private GltfPaletteLayout layout;
@@ -441,6 +485,39 @@ public final class PoseCache {
                 hash = (hash * 31 + Objects.hashCode(clips[layer])) * 31 + buckets[layer];
             }
             return hash;
+        }
+    }
+
+    /** Free arrays by length; no boxing (a {@code Map<Integer, ..>} key above 127 allocates per lookup). */
+    private static final class MorphPool {
+        private int[] lengths = new int[4];
+        @SuppressWarnings("unchecked")
+        private ArrayDeque<float[]>[] free = new ArrayDeque[4];
+        private int sizes;
+
+        synchronized float[] borrow(int length) {
+            ArrayDeque<float[]> queue = queue(length);
+            float[] pooled = queue.poll();
+            return pooled != null ? pooled : new float[length];
+        }
+
+        synchronized void give(float[] block) {
+            queue(block.length).add(block);
+        }
+
+        private ArrayDeque<float[]> queue(int length) {
+            for (int i = 0; i < sizes; i++) {
+                if (lengths[i] == length) {
+                    return free[i];
+                }
+            }
+            if (sizes == lengths.length) {
+                lengths = Arrays.copyOf(lengths, sizes * 2);
+                free = Arrays.copyOf(free, sizes * 2);
+            }
+            lengths[sizes] = length;
+            free[sizes] = new ArrayDeque<>();
+            return free[sizes++];
         }
     }
 

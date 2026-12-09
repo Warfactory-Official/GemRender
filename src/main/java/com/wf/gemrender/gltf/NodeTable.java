@@ -239,6 +239,11 @@ public final class NodeTable {
         System.arraycopy(restState, 0, scratch, 0, restState.length);
     }
 
+    /** glTF {@code matrix} local transform, or null when TRS-driven. */
+    public Matrix4f fixedLocal(int slot) {
+        return fixedLocal[slot];
+    }
+
     public boolean isPosable(int slot) {
         return slot >= 0 && slot < nodeCount && fixedLocal[slot] == null;
     }

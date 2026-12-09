@@ -4,7 +4,8 @@ layout(location = 2) in vec2 _gr_uv;
 
 layout(location = 3) in vec4 _gr_weights;
 layout(location = 4) in vec2 _gr_joints;
-layout(location = 5) in float _gr_morphSet;
+// (morph set, RGBA8 vertex colour)
+layout(location = 5) in uvec2 _gr_extra;
 
 layout(location = 6) in mat4 _gr_pose;
 layout(location = 10) in uint _gr_boneBase;
@@ -30,12 +31,18 @@ flat out int _gr_paintReference;
 out vec3 _gr_lightPos;
 #endif
 out vec3 _gr_posedPos;
+// Glint coordinate: mesh position, not UV (slot / atlas UVs span a sub-rectangle).
+out vec2 _gr_glintCoord;
+
+vec4 gemrender_unpackRgba8(uint c) {
+    return vec4(uvec4(c, c >> 8u, c >> 16u, c >> 24u) & 0xFFu) / 255.0;
+}
 
 void main() {
     vec3 position = _gr_position;
     vec3 normal = _gr_normal;
 
-    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_morphSet), uint(gl_VertexID),
+    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_extra.x), uint(gl_VertexID),
             position, normal);
 
     mat4 skin = gemrender_skinMatrix(_gr_boneBase, _gr_joints, _gr_weights);
@@ -51,10 +58,11 @@ void main() {
 
     _gr_texCoord = _gr_uv + _gr_overlayUv.zw;
     _gr_lightCoord = _gr_light;
-    _gr_tint = _gr_color;
+    _gr_tint = _gr_color * gemrender_unpackRgba8(_gr_extra.y);
     _gr_overlayCoord = _gr_overlayUv.xy;
     _gr_paintCoord = _gr_paint.x < 0.0 ? vec3(0.0)
             : (gemrender_skinMatrix(uint(_gr_paint.w), _gr_joints, _gr_weights) * vec4(position, 1.0)).xyz * _gr_paint.y;
+    _gr_glintCoord = vec2(position.x + position.z, position.y);
     _gr_paintLayer = int(_gr_paint.x);
     _gr_paintReference = int(_gr_paint.z);
 }

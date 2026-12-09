@@ -1,0 +1,48 @@
+#version 430 core
+// VolumeField on the GPU: pass 0 = box coverage, 1..3 = [1 2 1]/4 blur along x, y, z; pass 3 writes the atlas tile.
+// Same arithmetic order as VolumeField.raster (CPU fallback); edge voxels stay 0 on every pass.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
+
+layout(std430, binding = 8) readonly buffer GrVolumeBoxes {
+    vec4 _gr_boxes[];
+};
+layout(std430, binding = 9) readonly buffer GrVolumeSrc {
+    float _gr_src[];
+};
+layout(std430, binding = 10) writeonly buffer GrVolumeDst {
+    float _gr_dst[];
+};
+layout(r8, binding = 0) uniform writeonly image3D _gr_atlas;
+
+uniform int _gr_pass;
+uniform int _gr_boxCount;
+uniform int _gr_stride;
+uniform ivec3 _gr_origin;
+
+const int TILE = 32;
+
+float overlap(int index, float low, float high) {
+    return max(0.0, min(float(index) + 1.0, high) - max(float(index), low));
+}
+
+void main() {
+    ivec3 p = ivec3(gl_GlobalInvocationID);
+    int at = (p.z * TILE + p.y) * TILE + p.x;
+    float v = 0.0;
+    if (all(greaterThanEqual(p, ivec3(1))) && all(lessThan(p, ivec3(TILE - 1)))) {
+        if (_gr_pass == 0) {
+            for (int i = 0; i < _gr_boxCount; i++) {
+                vec3 a = _gr_boxes[i * 2].xyz;
+                vec3 b = _gr_boxes[i * 2 + 1].xyz;
+                v = min(1.0, v + overlap(p.x, a.x, b.x) * overlap(p.y, a.y, b.y) * overlap(p.z, a.z, b.z));
+            }
+        } else {
+            v = (_gr_src[at - _gr_stride] + _gr_src[at] * 2.0 + _gr_src[at + _gr_stride]) * 0.25;
+        }
+    }
+    if (_gr_pass == 3) {
+        imageStore(_gr_atlas, _gr_origin + p, vec4(clamp(v, 0.0, 1.0)));
+    } else {
+        _gr_dst[at] = v;
+    }
+}

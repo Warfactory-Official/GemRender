@@ -8,6 +8,7 @@
   },
   "client": [
     "DrawManagerMixin",
+    "GameRendererFrameMixin",
     "GlProgramMixin",
     "IndirectCullingGroupMixin",
     "IndirectDrawManagerMixin",

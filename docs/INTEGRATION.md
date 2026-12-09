@@ -213,8 +213,8 @@ Matrix4f[] rest = gltf.restPalette();                                          /
 if (gltf.paintable() && !ShaderPacks.inUse()) {                               // every frame:
     instance.paint(woodland, gltf.paintReference(), BoneBuffer.getInstance().addSharedPalette(rest, gltf.jointCount()));
 }                                                                              // Paint.NONE = authored
-DirectRenderer.submit(gltf, palette, morphs, pose, light, overlay, argb, DirectPass.GUI, variant,
-        woodland, gltf.paintReference(), rest);                                // outside the level (GUI preview)
+DirectRenderer.submitPalette(gltf, palette, morphs, pose, light, overlay, argb, DirectPass.GUI, variant,
+        TextureSlots.NONE, DrawLook.BODY, woodland, gltf.paintReference(), rest); // outside the level (GUI preview)
 ```
 
 - `addSharedPalette`: same array (identity) => one staging per frame for every instance. One cached `rest` per model, not per instance.
@@ -659,6 +659,33 @@ walk cycle is three hundred palette evaluations, because that is genuinely three
 what `PoseLod` is for, and it is on by default. What is under your control is the instant `animate`
 writes; see the counting argument in section 2.
 
+### Replacing a vanilla entity model
+
+A living entity's cubes drawn by GemRender instead, through its own renderer (layers, nametag, shadow unchanged):
+
+```java
+// client setup
+EntityAppearances.register(EntityType.PIG,
+        EntityAppearance.parts(LayerRig.supplier(ModelLayers.PIG, "skin"), PartRig.BY_NAME));
+```
+
+- `LayerRig.supplier(layer, slot)`: the layer's cubes as a model, one rigid node per `ModelPart` (its `getChild`
+  name; layer root `root`), all in texture slot `slot`, cutout 0.1, double sided. Rebaked after a reload.
+- `PartRig.BY_NAME`: node -> part of the same name; palette = part's matrix now * at rest^-1 * space * node at rest.
+  The part matrices come from the model's own `renderToBuffer` (cubes skipped), so baby scaling and model-specific
+  transforms follow.
+- Default `slots` = `TextureSlots.all(renderer texture)`: skin variants follow the renderer.
+- Authored glb instead of the layer: nodes named after the parts (`head`, `body`, `right_hind_leg`, ...), frame
+  y up, 1 unit = 1 block, feet at 0, front +z: `PartRig.BY_NAME.space(PartRig.Y_UP)` (keep the instance: it holds
+  per-model bindings). Other names: `PartRig.of(Map.of(node, part))`.
+- Custom posing: implement `EntityAppearance` (`model`, `pose` -> final skin matrices in vanilla model space).
+- Kept from vanilla's choice: body / translucent (invisible but seen) / glowing outline (team colour) / hurt
+  overlay / light. `glint(entity)` adds glint.
+- Precedence: `EntityType` > nearest registered model class (`register(PigModel.class, ...)` covers subclasses).
+- Vanilla cubes instead when: `model(..)` null (model loading), `pose` false (no bound part drawn), a model that
+  never calls `ModelPart.render`. Layers drawing the same model class themselves (saddle) stay vanilla.
+- 26.1: registries only, no replacement (render-state pipeline).
+
 ---
 ## 4. Vehicles, and animation driven by something other than time
 
@@ -983,7 +1010,7 @@ Three things are true and none of them is the obstacle they appeared to be:
 
 - `VisualizationManager.get(...)` takes a `LevelAccessor`, so there is no manager, instancer or visual
   outside a level. **GemRender therefore owns the draw here instead of Flywheel** -- its own program,
-  its own vertex arrays, its own instance buffers.
+  its own vertex arrays, its own instance ring.
 - The palette is bound from Flywheel's `DrawManager.render`, which runs only in the level pass. So this
   path binds its own (`BoneBuffer.direct()`), on the same texture unit, immediately before its draws.
 - Instance transforms are relative to `renderOrigin()` and consumed by Flywheel's view and projection
@@ -1099,71 +1126,61 @@ overflow says so in its client item JSON:
 
 ### Drawing armour
 
-Vanilla's armour hook wants a `HumanoidModel`, so `GemRenderArmorModel` is one, and being one is what
-makes it work rather than a formality. `HumanoidArmorLayer` copies the wearer's animated part
-transforms onto the model before rendering it, so the six vanilla parts already hold this frame's walk
-cycle; those rotations are written onto the glTF's own nodes and the model is posed from them, through
-the same external-pose seam a vehicle's turret uses (§4).
+Register per item at client setup; the piece replaces vanilla's whole draw for its slot (material layers, trim,
+glint):
 
 ```java
-private static final GemRenderArmorModel ARMOR = new GemRenderArmorModel(
-        (entity, stack, slot) -> switch (slot) {
-            case HEAD -> HELMET_MODEL.get();
-            case CHEST -> VEST_MODEL.get();
-            default -> null;          // nothing on this slot
-        });
+ArmorAppearances.register(MyItems.VEST.get(), (entity, stack, slot) -> switch (slot) {
+    case CHEST -> VEST_MODEL.get();
+    default -> null;                  // nothing on this slot
+});
 ```
 
-The hook that hands vanilla that model is the **second** place the version matters. It keeps its name
-on all three and changes its arguments on 26.1, because the wearer is no longer there to pass.
-
-*Before 26.1:*
+Vanilla iron helmet from its own armour layer ([`LayerRig`](#replacing-a-vanilla-entity-model)):
 
 ```java
-@Override
-public void initializeClient(Consumer<IClientItemExtensions> consumer) {
-    consumer.accept(new IClientItemExtensions() {
-        @Override
-        public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity, ItemStack stack,
-                EquipmentSlot slot, HumanoidModel<?> original) {
-            return ARMOR.prepare(entity, stack, slot);
-        }
-    });
-}
+Supplier<GemRenderGltfModel> helmet = LayerRig.supplier(ModelLayers.PLAYER_OUTER_ARMOR, "armor", Set.of("head"));
+ResourceLocation iron = ResourceLocation.withDefaultNamespace("textures/models/armor/iron_layer_1.png");
+ArmorAppearances.register(Items.IRON_HELMET, new ArmorAppearance() {
+    public GemRenderGltfModel model(LivingEntity entity, ItemStack stack, EquipmentSlot slot) {
+        return slot == EquipmentSlot.HEAD ? helmet.get() : null;
+    }
+    public TextureSlots slots(LivingEntity entity, ItemStack stack, EquipmentSlot slot) {
+        return TextureSlots.all(iron);
+    }
+    public Matrix4fc space() {
+        return MODEL;                 // LayerRig output: vanilla model space
+    }
+});
 ```
 
-*On 26.1* the signature is `getHumanoidArmorModel(ItemStack, EquipmentClientInfo.LayerType, Model)`:
-armour is chosen during the submit phase, which is handed the wearer's `HumanoidRenderState` rather
-than the wearer, and a layer type rather than a slot. `prepare` is unchanged and still takes all three,
-so what a mod writes there is the same call with a `null` entity and the slot it derives from the layer
-type.
+- Drawn once per slot the item equips to (`Equipable` slot == layer slot). `null` model => nothing there.
+- Posing: node named by `bones()` (default `ArmorRig.DEFAULT_BONES`: `head`, `body`, `left_arm`, ...) follows its
+  vanilla part as a cube would: rotation and pivot (crouch included). Missing name => skipped.
+- `space()`: `GLTF` (default; y up, face -z, origin = vanilla model origin) or `MODEL`.
+- Glint: `glint(entity, stack, slot)`, default `stack.hasFoil()`; drawn by GemRender (`DrawLook.Glint.ENTITY`).
+- Trims: none drawn (vanilla trim sprites live only in the trim atlas). A provider showing trims reads the stack's
+  trim component in `model` / `slots`.
+- `entity` null on 26.1 (render-state pipeline); slot from the stack's `EQUIPPABLE`.
+- Custom layers (backpack, lamp): `ArmorAppearances.draw(wearer, parentModel, stack, slot, appearance, pose, light,
+  overlay)` -> `WornPose`; `node(name, out)` = node matrix in the layer's `PoseStack` space, valid until that
+  appearance's next draw.
+- Wearer body with more joints (elbows, knees, waist): its mod calls `ArmorAppearances.setRig(ArmorRig)`; armour
+  declared through `GemRenderModels.armor(asset)` imports with the rig's `RigPatch`, `ArmorRig.pose` runs after the
+  part poses each draw. AHF ships one.
 
-**`ArmorAppearance`'s `entity` is `null` on 26.1, and only there.** The entity is extracted a phase
-earlier and deliberately not carried forward, so there is no truthful way to produce one. Everything on
-the stack is still available; a mod that varies a model by the wearer rather than by the item has to
-carry what it needs on the item. This is the one behavioural difference in the whole API that a
-signature does not show, which is why it is stated here and in the interface's own javadoc.
+### Direct submits
 
-**One model per slot, not one model with hidden bones.** Vanilla asks four separate times, so a model
-returned for two slots is drawn twice; `null` is how a helmet-only item says so.
+| entry | palette from |
+|---|---|
+| `submit(model, clip, seconds, ...)` | clip at instant (`null` = rest); one per (model, clip, 1/128 s) per pass |
+| `submit(model, blend, ...)` | `AnimationBlend`; one per quantised blend per pass |
+| `submitState(model, state, ...)` | node TRS state (`GltfPose.state`), composed by the bone heap |
+| `submitPalette(model, palette, morphBlock, ..., paint, reference, restPalette)` | caller's final skin matrices |
 
-**A piece is drawn once per `prepare`, and vanilla asks for it more than once.** `HumanoidArmorLayer`
-renders the model once per `ArmorMaterial.Layer` -- two for anything dyeable -- again for an armour
-trim, and again for the enchantment glint, all through the same `renderToBuffer`, because for a vanilla
-model those are the same cubes under different textures. A GemRender model carries its own materials
-and is drawn whole, so every call after the first is the same picture again: an enchanted chestplate
-would cost two instances and composite any blended geometry twice. `prepare` is what marks a piece as
-owing a draw, so it is not optional -- returning this model from `getHumanoidArmorModel` without it
-draws nothing at all.
-
-The glTF's node names are matched to the vanilla parts by `head`, `body`, `left_arm`, `right_arm`,
-`left_leg`, `right_leg`. Pass a map to the constructor if your exporter called them something else. A
-name that matches nothing is ignored rather than rejected -- a helmet has no leg bone.
-
-**A wearer body with more joints** (elbows, knees, waist): its mod installs an `ArmorRig` with
-`GemRenderArmorModel.setRig`; armour assets declared through `GemRenderModels.armor(asset)` then import with the
-rig's `RigPatch` (joints added under the six part nodes, unskinned vertices weighted onto them), and `ArmorRig.pose`
-runs after the six part rotations each draw. `GemRenderModels.get` / `handle` stay unpatched. AHF ships one.
+- Shared tail `pass, variant, slots, look`. `DrawLook.BODY` plain; `DrawLook.of(body, translucent, outlineRgb | -1, glint)` = vanilla's entity choice (outline LEVEL only); `DrawLook.SLOTS_ONLY` = slot meshes only.
+- Glint (`DrawLook.Glint.ENTITY` / `ITEM`): same records drawn again after the pass, vanilla's glint texture, texture matrix, strength and blend; coordinates from mesh position (divergence: slot / atlas UVs span a sub-rectangle). Dropped under a shaderpack (TODO).
+- Own screen / own hand pass: `flushGui()` / `flushHand()`.
 
 ### Batching, and where it happens
 
@@ -1248,17 +1265,85 @@ Material `extras.textureSlot: "<name>"` => its primitives take a texture chosen 
 first-person arm meshes):
 
 ```java
-DirectRenderer.submit(model, palette, morphs, pose, light, overlay, argb, DirectPass.HAND, VariantUv.NONE,
-        Paint.NONE, 0, null, slot -> slot.equals("player_arm") ? player.getSkin().texture() : null);
+DirectRenderer.submitPalette(model, palette, morphs, pose, light, overlay, argb, DirectPass.HAND, VariantUv.NONE,
+        slot -> slot.equals("player_arm") ? player.getSkin().texture() : null, DrawLook.BODY, Paint.NONE, 0, null);
 ```
 
-- Unbound (`null`) => that slot's meshes not drawn; the overloads without `TextureSlots` bind none.
+- Unbound (`null`) => that slot's meshes not drawn; `TextureSlots.NONE` binds none; `TextureSlots.all(texture)` binds every slot (interned).
 - `TextureSlots.emissive(slot)` => slot unlit (displays): no diffuse, lightmap, dynamic lights; overlay still applies.
 - Slot primitives: never atlased, UVs as authored, merged per (slot, material); batched per (mesh, texture).
-- `GemRenderGltfModel.slotFrame(slot)` => quad width / height (model units per U / V from the first triangle's UVs), mesh centre, owner node's palette slot. `DirectRenderer.submitSlots(model, palette, morphs, pose, light, overlay, argb, pass, slots)` draws only the slot meshes at an already posed palette (the body drawn by a world visual).
+- `GemRenderGltfModel.slotFrame(slot)` => quad width / height (model units per U / V from the first triangle's UVs), mesh centre, owner node's palette slot. `DrawLook.SLOTS_ONLY` draws only the slot meshes at an already posed palette (the body drawn by a world visual).
 - Direct path only: outside the Flywheel `Model` => world visuals draw none. `GemRenderGltfModel.slots()` lists them.
 - Items: `ItemAppearance.slots(stack, context)`.
 - Untextured material, `baseColorFactor != 1` => atlased (1x1 bake), even alone; off the sheet = white.
+
+| | GemRender `TextureSlots` | Golem-Core `Gem.Part.skin(SurfaceOf)` |
+|---|---|---|
+| declared by | asset: material `extras.textureSlot` | code: a `Gem.Part` with geometry |
+| chooses | texture only (blend from the glTF material) | `Surface` = texture + `Blend` |
+| unbound or `null` | slot meshes not drawn | n/a (must return a Surface) |
+| keyed by | slot name string, per submit | render state `S`, per instance |
+| batching | per (mesh, texture) | instance moves to that surface's bucket |
+
+### Static meshes
+
+Geometry built in code (block quads, paint layers, baked decals) as a resident one-node model: uploaded on first
+submit, drawn per submit with its own pose, light, overlay and tint.
+
+```java
+StaticMesh.Builder b = StaticMesh.builder("grass");
+b.section("blocks", StaticMesh.Alpha.CUTOUT, false);
+BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+BakedModel baked = Minecraft.getInstance().getBlockRenderer().getBlockModel(grass);
+RandomSource random = RandomSource.create(42L);
+int biome = Minecraft.getInstance().getBlockColors().getColor(grass, level, pos, 0);
+for (Direction face : Direction.values()) {
+    for (BakedQuad quad : baked.getQuads(grass, face, random)) {
+        int[] v = quad.getVertices();
+        int stride = v.length / 4;
+        int tint = quad.isTinted() ? 0xFF000000 | biome : -1;
+        int first = -1;
+        for (int i = 0; i < 4; i++) {
+            int at = i * stride;
+            int index = b.vertex(Float.intBitsToFloat(v[at]), Float.intBitsToFloat(v[at + 1]),
+                    Float.intBitsToFloat(v[at + 2]), Float.intBitsToFloat(v[at + 4]), Float.intBitsToFloat(v[at + 5]),
+                    face.getStepX(), face.getStepY(), face.getStepZ(), tint);
+            first = i == 0 ? index : first;
+        }
+        b.quad(first, first + 1, first + 2, first + 3);
+    }
+}
+GemRenderGltfModel mesh = b.build();
+
+// per frame, inside the entity / block entity render:
+DirectRenderer.submit(mesh, null, 0, pose.last().pose(), packedLight, OverlayTexture.NO_OVERLAY, -1,
+        DirectPass.LEVEL, VariantUv.NONE, TextureSlots.all(TextureAtlas.LOCATION_BLOCKS), DrawLook.BODY);
+```
+
+- Section = texture slot + `Alpha` (`OPAQUE`, `CUTOUT` at 0.1, `BLENDED`) + sidedness; equal sections merge into one draw.
+- Vertex colour (ARGB) multiplies the texel; meshes without colours read white (bitwise unchanged).
+- Rebuild = new model + `DirectRenderer.release(old)`; resource reload frees the GPU copy, next submit re-uploads.
+- Shaderpack shadow pass: routed like every LEVEL submit (no replay through a buffer source).
+
+### Offscreen passes
+
+Level content drawn outside `renderLevel` (a sensor mask, an own `RenderTarget`):
+
+```java
+target.bindWrite(true);
+try (DirectScope scope = DirectScope.open(false)) {
+    dispatcher.render(pig, x, y, z, yaw, partialTick, pose, buffers, light); // GemRender submits -> this scope
+    buffers.endBatch();
+    scope.flush();
+}
+```
+
+- LEVEL submits until `close()` -> the scope's own queues (body, held blended, outline, glint); enclosing level untouched.
+- `open(false)`: glowing copies dropped, never reach the main entity outline target.
+- `flush()`: opaque then blended, RenderSystem model-view / projection, bound draw framebuffer. `close()` flushes leftovers.
+- Nested `renderLevel` (camera feeds) opens one itself; `ParticleBuffer` / `VolumeBuffer` re-bind on open
+  (`hideWhen` re-evaluated), enclosing choice restored on close.
+- No bone-heap frame boundary inside a scope: steady stands stay resident.
 
 ### What this path does not do
 
@@ -1414,13 +1499,29 @@ casing wants e.g. `.fadeOut(0.85f)`.
 
 ### Decals
 
+Marks that outlive their emitter's spot (tread marks, scorch): `DecalRing`, a camera-centred region plus a support check.
+
+```java
+static final DecalRing MARKS = DecalRing.create("minecraft:textures/particle/generic_0.png",
+        ParticleStyle.builder().build(), 4096, DecalRing.Support.NOT_AIR, 512, 1024);
+
+MARKS.spawn(level, x, y, z, 0, 1, 0, 60.0f, 0.5f, roll, ParticleLook.lit(level, x, y + 0.5, z, ParticleLook.WHITE));
+```
+
+- Support cell = `floor(position - normal * 0.01)`; checked once per 20 ticks per mark; support gone => slot cleared.
+- Region moves with the camera (`recentre`); old marks drawn until they expire. `spawn` false => none here.
+- Several kinds around the camera (sparks, smoke, casings): `ParticleRegion.create(kinds, recentre, reach)`,
+  `emitter(kind, x, y, z)`; `Kind.reloadModel` re-resolves a glTF model after a resource reload.
+
+Single decals on an emitter you hold:
+
 ```java
 emitter.spawnDecal(hit.x, hit.y, hit.z, normal.x, normal.y, normal.z, life, 1.0f, roll,
         ParticleLook.lit(level, hit.x + normal.x * 0.5, hit.y + normal.y * 0.5, hit.z + normal.z * 0.5,
                 ParticleLook.WHITE));
 ```
 
-- Budget = emitter capacity: ring, oldest overwritten. No world-wide budget object.
+- Budget = emitter capacity: ring, oldest overwritten. Returns the absolute slot (`ParticleBuffer.clearSlot`), -1 = not written.
 - Reach: `|spawn - emitter origin| <= DECAL_REACH` (2048) per axis, else `IllegalArgumentException`.
   Offsets are float: half-ulp at 2048 = lift/16; at 16384 = lift/2 => z-fight. World-wide budget =
   one decal emitter per region near the player (re-create when the player leaves it).
@@ -2204,9 +2305,12 @@ Every place vanilla draws a model or an item, and what carries it there. All thr
 | Item in an inventory or the HUD | `GemRenderItemRenderer`, GUI pass | [6](#6-items-armour-and-the-hand) |
 | Item in the first person | the same, hand pass | 6 |
 | Dropped item, item frame, third person, head slot | the same, level pass | 6 |
-| Worn armour, on a mob and in a screen | `GemRenderArmorModel` | 6 |
+| Worn armour, on a mob and in a screen | `ArmorAppearances` | 6 |
+| A living entity's own model (cubes replaced) | `EntityAppearances` | [3](#replacing-a-vanilla-entity-model) |
 | Entity or item drawn *inside a screen* | rerouted automatically; you do not pick the pass | 6 |
-| Particles | `ParticleEmitter` + `ParticlePool` | [7](#7-particles) |
+| Particles | `ParticleEmitter` + `ParticlePool`, or `ParticleRegion` / `DecalRing` | [7](#7-particles) |
+| Code-built geometry (block quads, paint layers) | `StaticMesh` + `DirectRenderer.submit` | [6](#static-meshes) |
+| Your own framebuffer (sensor mask, preview) | `DirectScope` | [6](#offscreen-passes) |
 | A connection between two points | `RopeInstance` | [8](#8-ropes-cables-and-chains) |
 
 Two things that are deliberately not on it. **A static block is not a target** -- a GemRender model needs
@@ -2232,7 +2336,7 @@ The types a consumer actually touches.
 | `GemRenderInstanceTypes.SKINNED` | The instance type to pass to `instancer(...)` |
 | `GemRenderInstance` | `pose`, `boneBase`, `morphBase`, `boneSphere`, plus colour and light |
 | `PoseCache` | `pose(layout, bounds, morphs, clip, time)`. The only shared way to get a `boneBase`. The `clips[]`/`times[]` overload layers several clips, each at its own instant; the `AnimationBlend` overload blends them |
-| `BoneBuffer` | `getInstance()`: per-frame staging for what `PoseCache` does not produce. `addPalette(palette, count)` -> `boneBase`; `addSharedPalette` once per array per frame (rest palettes); `addMorphBlock`/`addFloatBlock` -> `morphBase`/`jointUvBase`. Upload, bind and `direct()` are GemRender's |
+| `BoneBuffer` | `getInstance()`: resident heap for what `PoseCache` does not produce, keyed by content: data equal to a resident block returns its base, nothing re-sent; a block unasked for a frame is freed. Call every frame. `addPalette(palette, count)` -> `boneBase`; `addSharedPalette` once per array per frame (rest palettes); `addMorphBlock`/`addFloatBlock` -> `morphBase`/`jointUvBase`. Upload, bind and `direct()` are GemRender's |
 | `AnimationBlend`, `BlendMask`, `AdditiveReference`, `Crossfade`, `FadeCurve`, `BlendEvaluator` | weighted, masked, additive and crossfaded layers ([blending](#blending-crossfades-masks-additive-layers)) |
 | `AnimationPhase` | `scattered(clip, seed)`, `of(clip)`, `REST`, `timeAt(seconds)` |
 | `AnimationDrive` | The same, for a parameter instead of a clock. `cyclic(clip, unitsPerCycle)`, `ranged(clip, min, max)`, `timeAt(parameter)` |
@@ -2248,6 +2352,8 @@ The types a consumer actually touches.
 | `ParticleBuffer` | `registerStyle(style)` returns the index every emitter of that family passes; `hideWhen(supplier)`: true at `bind()` => all particles hidden (sensor passes) |
 | `ParticleEmitter` | `create(style, capacity, x, y, z)`, `spawn(...)`, `isIdle()`, `close()`. Held by the effect, not the visual |
 | `ParticlePool` | `new ParticlePool(ctx, emitter, type, model)` in the visual, `delete()` with it |
+| `ParticleRegion` | camera-centred emitter set per `Kind`, drawn and ticked by GemRender: `create(kinds, recentre, reach)`, `emitter(kind, x, y, z)`, `level()` |
+| `DecalRing` | resident decals with a support check: `create(texture, style, capacity, support, recentre, reach)`, `spawn(...)` |
 | `GemRenderParticleTypes` | `BILLBOARD`, `MESH`, `STREAK`, `DECAL`, `BODY` to pass to `ParticlePool` |
 | `Canvas` | 2D recorder (section 11): `shared()`, `begin(..)`/`end()`, shapes, sprites, text, `suspend()`/`resume()` |
 | `CanvasTarget` | owned framebuffer a `Canvas` draws into; `texture()` = GL name |
@@ -2263,10 +2369,15 @@ The types a consumer actually touches.
 | `RopeModels` | `solid`, `cutout` and `absorbance` tubes, each taking an optional `rings, sides` |
 | `RopeCurve` | the curve in Java: `point`, `tangent`, `frame`, `length`, `sagForLength`, `sagForSlack`, `sphere` |
 | `GemRenderItemRenderer` | items, in every context (section 6). `of(model, clip)`, `register(id, renderer)`, `get(id)`, `animates(stack, context)` |
-| `ItemAppearance` | what a stack looks like per context: `model`, `clip`, `seconds`, `blend`, `transform`, `variant`, `tint`, `slots` |
-| `GemRenderArmorModel` | worn armour. `prepare(entity, stack, slot)`, `DEFAULT_BONES` |
-| `ArmorAppearance` | which model a piece draws per slot: `model`, `variant`, `tint` |
+| `ItemAppearance` | what a stack looks like per context: `model`, `clip`, `seconds`, `blend`, `transform`, `variant`, `tint`, `slots`, `glint` |
+| `ArmorAppearances` | worn armour per item: `register`, `get`, `draw` (custom layers) -> `WornPose`, `setRig` / `rig` |
+| `ArmorAppearance` | which model a piece draws per slot: `model`, `variant`, `tint`, `slots`, `glint`, `bones`, `space`, `attachments` |
+| `ArmorRig` | wearer body joints: `patch`, `pose`; `DEFAULT_BONES`, `PARTS` |
+| `EntityAppearances` / `EntityAppearance` | living entity model replacement: `register` (entity type or model class); `model`, `pose`, `slots`, `glint`, `parts(model, rig)` |
+| `PartRig` / `LayerRig` | nodes posed from vanilla parts (`BY_NAME`, `of`, `space`, `Y_UP`); a vanilla layer as a model (`bake`, `supplier`) |
 | `VariantUv` | one model's variant skins. `NONE`, and `GemRenderGltfModel.variant(i)` |
+| `StaticMesh` | code-built resident mesh for the direct path: `builder(name)`, `section`, `vertex` (with colour), `triangle` / `quad`, `build` |
+| `DirectScope` | own LEVEL queues for an offscreen pass: `open(outlines)`, `flush`, `close` |
 
 ### The SKINNED instance layout
 
@@ -2303,17 +2414,16 @@ sections 1 to 5 and 7, and the two appearance interfaces in section 6.
 |---|---|---|
 | An item claims its renderer | `IClientItemExtensions.getCustomRenderer()`, plus an item model inheriting `builtin/entity` | an item model of `"type": "minecraft:special"` naming `gemrender:model` and a `key`; no client code |
 | `GemRenderItemRenderer` is a | `BlockEntityWithoutLevelRenderer` | `SpecialModelRenderer<ItemStack>` |
-| Armour hook | `getHumanoidArmorModel(LivingEntity, ItemStack, EquipmentSlot, HumanoidModel)` | `getHumanoidArmorModel(ItemStack, EquipmentClientInfo.LayerType, Model)` |
-| `GemRenderArmorModel` is a | `HumanoidModel<LivingEntity>` | `HumanoidModel<HumanoidRenderState>` |
+| Armour drawn from | `HumanoidArmorLayer.renderArmorPiece` | `EquipmentLayerRenderer.renderLayers` |
 | `ArmorAppearance`'s `entity` | the wearer | `null` -- see section 6 |
+| `EntityAppearances` | replaces the entity draw | registry only; `PartRig` / `LayerRig` absent |
 | A model that overflows its item cell in the GUI | overflows the slot | is clipped, unless the client item JSON says `"oversized_in_gui": true` |
 
 Capabilities absent on a target rather than different; none is API:
 
 - **Iris/shader packs**: 1.21.1 (both loaders) and 1.20.1 Fabric (through Colorwheel). None on 1.20.1
   Forge or 26.1.
-- **Armour hook on 26.1 Fabric**: there is no `IClientItemExtensions`; hand `GemRenderArmorModel` to Fabric
-  API's `ArmorRenderer`. The item renderer is claimed by model JSON as on 26.1 NeoForge.
+- **Item renderer on 26.1 Fabric**: claimed by model JSON as on 26.1 NeoForge.
 - **Lights** ([section 9](#9-lights)): 1.21.1 NeoForge only.
 - **Water split, and with it the cloud half, opt-in on 26.1** (`-Dgemrender.watersplit=force`,
   `-Dgemrender.cloudsplit=force`): on, OIT composites on the wrong side of water. Off, translucent

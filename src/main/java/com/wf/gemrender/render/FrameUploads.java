@@ -31,9 +31,5 @@ public final class FrameUploads {
 
         FrameCost.getInstance()
                 .addUploadNanos(System.nanoTime() - uploadStart);
-        PoseCache.getInstance()
-                .endFrame();
-        FrameCost.getInstance()
-                .endFrame();
     }
 }

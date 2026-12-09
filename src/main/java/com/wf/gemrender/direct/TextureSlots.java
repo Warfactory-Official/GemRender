@@ -11,6 +11,11 @@ import org.jetbrains.annotations.Nullable;
 public interface TextureSlots {
     TextureSlots NONE = slot -> null;
 
+    /** Every slot -> {@code texture}; interned per texture (no allocation after the first call). Render thread. */
+    static TextureSlots all(ResourceLocation texture) {
+        return AllSlots.of(texture);
+    }
+
     @Nullable
     ResourceLocation texture(String slot);
 

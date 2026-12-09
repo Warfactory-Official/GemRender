@@ -35,4 +35,9 @@ public interface LevelRendererAccessor {
 
     @Accessor("ticks")
     int gemrender$getTicks();
+
+    //? if <26.1 {
+    @Invoker("shouldShowEntityOutlines")
+    boolean gemrender$shouldShowEntityOutlines();
+    //?}
 }

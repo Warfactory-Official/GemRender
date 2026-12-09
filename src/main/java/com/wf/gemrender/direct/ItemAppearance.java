@@ -100,4 +100,9 @@ public interface ItemAppearance {
     default TextureSlots slots(ItemStack stack, ItemDisplayContext context) {
         return TextureSlots.NONE;
     }
+
+    /** Enchantment glint ({@link DrawLook.Glint#ITEM}) over the drawn meshes. */
+    default boolean glint(ItemStack stack, ItemDisplayContext context) {
+        return stack.hasFoil();
+    }
 }

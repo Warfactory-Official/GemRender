@@ -47,6 +47,10 @@ final class DirectProgram {
     private int znearLoc;
     private int zfarLoc;
     private int opaqueLoc;
+    private int outlineLoc;
+    private int glintLoc;
+    private int glintMatrixLoc;
+    private int glintAlphaLoc;
     private int focusALoc;
     private int focusBLoc;
     private int focusCLoc;
@@ -132,6 +136,10 @@ final class DirectProgram {
             znearLoc = glGetUniformLocation(program, "_gr_znear");
             zfarLoc = glGetUniformLocation(program, "_gr_zfar");
             opaqueLoc = glGetUniformLocation(program, "_gr_opaquePass");
+            outlineLoc = glGetUniformLocation(program, "_gr_outline");
+            glintLoc = glGetUniformLocation(program, "_gr_glint");
+            glintMatrixLoc = glGetUniformLocation(program, "_gr_glintMatrix");
+            glintAlphaLoc = glGetUniformLocation(program, "_gr_glintAlpha");
             focusALoc = glGetUniformLocation(program, "_gr_focusA");
             focusBLoc = glGetUniformLocation(program, "_gr_focusB");
             focusCLoc = glGetUniformLocation(program, "_gr_focusC");
@@ -140,6 +148,7 @@ final class DirectProgram {
             glUniform1i(glGetUniformLocation(program, "_gr_atlas"), DirectRenderer.UNIT_ATLAS);
             glUniform1i(glGetUniformLocation(program, "_gr_lightmap"), DirectRenderer.UNIT_LIGHTMAP);
             glUniform1i(glGetUniformLocation(program, "_gr_overlayTex"), DirectRenderer.UNIT_OVERLAY);
+            glUniform1i(glGetUniformLocation(program, "_gr_glintTex"), DirectRenderer.UNIT_GLINT);
             glUniform1i(glGetUniformLocation(program, "_gr_sceneDepth"),
                     SceneDepth.TEXTURE_UNIT);
             glUniform1i(glGetUniformLocation(program, "_gemrender_bones"), BoneBuffer.direct()
@@ -204,6 +213,24 @@ final class DirectProgram {
         glUniform4f(focusALoc, front.x(), front.y(), front.z(), weight);
         glUniform4f(focusBLoc, rear.x(), rear.y(), rear.z(), frontRadius);
         glUniform4f(focusCLoc, rearKeep, rearReach, rearRadius, frontLift);
+    }
+
+    /** Flat tint where the texel survives the cutoff: vanilla's entity outline target. */
+    void outline(boolean on) {
+        glUniform1i(outlineLoc, on ? 1 : 0);
+    }
+
+    /** Glint over the base texel's coverage: {@code matrix} = vanilla's glint texture matrix, {@code alpha} its strength. */
+    void glint(Matrix4f matrix, float alpha) {
+        glUniform1i(glintLoc, 1);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            glUniformMatrix4fv(glintMatrixLoc, false, matrix.get(stack.mallocFloat(16)));
+        }
+        glUniform1f(glintAlphaLoc, alpha);
+    }
+
+    void glintOff() {
+        glUniform1i(glintLoc, 0);
     }
 
     /** Opaque draws write alpha 1: the hand layer is composited by alpha. */

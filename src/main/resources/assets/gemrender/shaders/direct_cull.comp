@@ -1,0 +1,137 @@
+#version 430
+
+// One workgroup per batch. Visible records compacted, order kept, to the front of the batch's range in Culled;
+// its DrawElementsIndirectCommand written over the batch's table entry there.
+layout(local_size_x = 64) in;
+
+const uint RECORD_WORDS = 29u;
+const uint ENTRY_WORDS = 8u;
+
+layout(std430, binding = 15) readonly buffer Records {
+    uint records[];
+};
+
+layout(std430, binding = 16) writeonly buffer Culled {
+    uint culled[];
+};
+
+// Per box: (centre, palette slot bits), (extent, 0); mesh space before skinning.
+layout(std430, binding = 17) readonly buffer Bounds {
+    vec4 bounds[];
+};
+
+layout(std430, binding = 18) buffer Visible {
+    uint visibleTotal;
+};
+
+uniform samplerBuffer _gemrender_bones;
+uniform mat4 _gr_viewProjection;
+// Table entry: first instance, count, first box, boxes, index count, 0, 0, 0.
+uniform uint _gr_table;
+uniform uint _gr_groupBase;
+uniform bool _gr_count;
+
+shared uint scan[64];
+shared uint running;
+
+mat4 bone(uint base, uint slot) {
+    int at = int((base + slot) * 16u);
+    return mat4(
+            texelFetch(_gemrender_bones, at + 0).r, texelFetch(_gemrender_bones, at + 1).r,
+            texelFetch(_gemrender_bones, at + 2).r, texelFetch(_gemrender_bones, at + 3).r,
+            texelFetch(_gemrender_bones, at + 4).r, texelFetch(_gemrender_bones, at + 5).r,
+            texelFetch(_gemrender_bones, at + 6).r, texelFetch(_gemrender_bones, at + 7).r,
+            texelFetch(_gemrender_bones, at + 8).r, texelFetch(_gemrender_bones, at + 9).r,
+            texelFetch(_gemrender_bones, at + 10).r, texelFetch(_gemrender_bones, at + 11).r,
+            texelFetch(_gemrender_bones, at + 12).r, texelFetch(_gemrender_bones, at + 13).r,
+            texelFetch(_gemrender_bones, at + 14).r, texelFetch(_gemrender_bones, at + 15).r);
+}
+
+vec3 spread(mat4 m, vec3 extent) {
+    return abs(m[0].xyz) * extent.x + abs(m[1].xyz) * extent.y + abs(m[2].xyz) * extent.z;
+}
+
+// Skinned vertex = convex combination of its bones' transforms => inside the AABB of the posed bone boxes.
+bool visible(uint record, uint box, uint boxes) {
+    if (boxes == 0u) {
+        return true;
+    }
+    uint boneBase = records[record + 16u];
+    vec3 lo = vec3(3.0e38);
+    vec3 hi = vec3(-3.0e38);
+    for (uint b = box; b < box + boxes; b++) {
+        vec4 centre = bounds[b * 2u];
+        vec3 extent = bounds[b * 2u + 1u].xyz;
+        mat4 m = bone(boneBase, floatBitsToUint(centre.w));
+        vec3 c = (m * vec4(centre.xyz, 1.0)).xyz;
+        vec3 r = spread(m, extent);
+        lo = min(lo, c - r);
+        hi = max(hi, c + r);
+    }
+    mat4 pose;
+    for (uint c = 0u; c < 4u; c++) {
+        pose[c] = uintBitsToFloat(uvec4(records[record + c * 4u], records[record + c * 4u + 1u],
+                records[record + c * 4u + 2u], records[record + c * 4u + 3u]));
+    }
+    mat4 rows = transpose(_gr_viewProjection * pose);
+    vec4 centre = vec4((lo + hi) * 0.5, 1.0);
+    vec3 extent = (hi - lo) * 0.5;
+    // Clip planes w +- x, w +- y, w +- z: box entirely outside one => culled.
+    for (int axis = 0; axis < 3; axis++) {
+        for (int side = -1; side <= 1; side += 2) {
+            vec4 plane = rows[3] + float(side) * rows[axis];
+            if (dot(plane, centre) + dot(abs(plane.xyz), extent) < 0.0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationID.x;
+    uint entry = _gr_table + (gl_WorkGroupID.x + _gr_groupBase) * ENTRY_WORDS;
+    uint first = records[entry];
+    uint count = records[entry + 1u];
+    uint box = records[entry + 2u];
+    uint boxes = records[entry + 3u];
+
+    if (lane == 0u) {
+        running = 0u;
+    }
+    barrier();
+    for (uint chunk = 0u; chunk < count; chunk += 64u) {
+        uint i = chunk + lane;
+        bool keep = i < count && visible((first + i) * RECORD_WORDS, box, boxes);
+        scan[lane] = keep ? 1u : 0u;
+        barrier();
+        for (uint offset = 1u; offset < 64u; offset <<= 1) {
+            uint add = lane >= offset ? scan[lane - offset] : 0u;
+            barrier();
+            scan[lane] += add;
+            barrier();
+        }
+        if (keep) {
+            uint from = (first + i) * RECORD_WORDS;
+            uint to = (first + running + scan[lane] - 1u) * RECORD_WORDS;
+            for (uint w = 0u; w < RECORD_WORDS; w++) {
+                culled[to + w] = records[from + w];
+            }
+        }
+        barrier();
+        if (lane == 0u) {
+            running += scan[63];
+        }
+        barrier();
+    }
+    if (lane == 0u) {
+        culled[entry] = records[entry + 4u];
+        culled[entry + 1u] = running;
+        culled[entry + 2u] = 0u;
+        culled[entry + 3u] = 0u;
+        culled[entry + 4u] = first;
+        if (_gr_count) {
+            atomicAdd(visibleTotal, running);
+        }
+    }
+}

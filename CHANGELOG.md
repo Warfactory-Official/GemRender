@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- 0.2.0, breaking (`DirectRenderer`): every older `submit` overload, `submitSlots`, `submitEntity` and `EntityLook`
+  deleted. Now `submit(model, clip, seconds, ...)`, `submit(model, blend, ...)`, `submitState(model, state, ...)`,
+  `submitPalette(model, palette, morphBlock, ..., paint, reference, restPalette)`, all ending
+  `pass, variant, slots, look`. `DrawLook(body, translucent, outline, glint, slotsOnly)`: `BODY`, `SLOTS_ONLY`,
+  `of(..)`.
+  `flushGui()` / `flushHand()` for own screens / hand passes; `flush`, `flushOpaque`, `beginItemFlush`,
+  `endItemFlush`, `installGuest` internal. `BoneBuffer.lastSharedHits` removed.
+- 0.2.0, breaking (armour): `GemRenderArmorModel` and its `IClientItemExtensions.getHumanoidArmorModel` route
+  deleted. `ArmorAppearances.register(item, appearance)` replaces the whole vanilla piece (layers, trim, glint; no
+  vanilla `getBuffer`, every loader); `ArmorAppearances.draw(..)` -> `WornPose` for custom layers; `setRig` / `rig`
+  and `ArmorRig.DEFAULT_BONES` / `PARTS` moved there. `ArmorAppearance`: `slots`, `glint`, `bones`, `space`. Bound
+  nodes follow part pivots too (crouch).
+- Enchantment glint on the direct path (`DrawLook.Glint`): armour `ArmorAppearance.glint`, items
+  `ItemAppearance.glint` (default `stack.hasFoil()`). Trims: provider's job.
+- `EntityAppearances`: a living entity's model cubes replaced by a GemRender model (type or model class), vanilla
+  look kept (translucent, outline, overlay). `PartRig` (nodes follow named parts), `LayerRig` (vanilla layer as a
+  model), `TextureSlots.all`, `RigBuilder.attachSlot` / `buildSlots`. <26.1.
+- Bone heap frame boundary once per frame (`GameRenderer.render` head): offscreen `renderLevel` feeds and GUI upload
+  bursts no longer evict and re-send resident palettes.
+- `DirectScope`: own LEVEL queues (body, held, outline, glint) for an offscreen pass; nested `renderLevel` opens one
+  itself, so a feed no longer drains or pollutes the main view's queues. `open(false)` drops outline copies.
+  `DirectRenderer.beginLevel` / `endLevel` internal. `ParticleBuffer` / `VolumeBuffer` re-bind per scope.
+- Breaking: `ParticleEmitter.spawnDecal` returns the absolute slot written (-1 = none).
+  `ParticleRegion` (camera-centred emitter set, ticked + reload-aware) and `DecalRing` (decals + support sweep).
+- `StaticMesh`: code-built resident one-node mesh for the direct path, per-vertex colour (`MeshGeometry` colours,
+  direct vertex attribute 5 = (morph set, RGBA8)).
+- Compute passes restore SSBO ranges, full image bindings and copy-read / generic SSBO bindings they touch.
+  `palette_compose.comp` bitwise equal to the CPU compose (non-unit quaternions differed). Direct cull boxes of
+  released models reused.
+
 - Bloom of glow emission (`ParticleModels.glowing`, glow absorbance materials). `water/Bloom`: absorbance emission (whole stack;
   reduced frames add the 1/factor layer) -> Karis-weighted half-res prefilter -> 13-tap downsample chain (<= 6 levels, min 4 px) ->
   tent upsample accumulating back up -> added to the composite target at the behind / composite stage. No glow frame => no pass.

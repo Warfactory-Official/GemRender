@@ -375,12 +375,6 @@ if (!direct_supported.toBoolean()) {
     sourceSets.main.java.exclude 'com/wf/gemrender/direct/**'
 }
 
-// The 26.1 armour mixin asks NeoForge's IClientItemExtensions for the model, which Fabric does not
-// have. Here a mod hands GemRenderArmorModel to Fabric API's ArmorRenderer instead.
-if (direct_supported.toBoolean() && directMixinSet == 'direct26') {
-    sourceSets.main.java.exclude 'com/wf/gemrender/mixin/direct26/EquipmentLayerRendererMixin.java'
-}
-
 // The annotated event subscribers, and the only parts of their subsystems that are Forge or
 // NeoForge only: two are a class of @SubscribeEvent methods taking RenderLevelStageEvent, a type
 // that does not exist here, and the third a client tick taking ClientTickEvent.Post. What they do is
@@ -400,6 +394,7 @@ sourceSets.main.java.exclude 'com/wf/gemrender/iris/IrisPbrEvents.java'
 sourceSets.main.java.exclude 'com/wf/gemrender/light/LightEvents.java'
 sourceSets.main.java.exclude 'com/wf/gemrender/effect/EffectEvents.java'
 sourceSets.main.java.exclude 'com/wf/gemrender/ShaderPackNoticeEvents.java'
+sourceSets.main.java.exclude 'com/wf/gemrender/particle/ParticleRegionEvents.java'
 
 // The mixins are NOT excluded either. gemrender.mixins.json names all nine unconditionally, and
 // dropping a class here while leaving its name in a `required` config is a hard load failure;
@@ -554,9 +549,6 @@ fabricMetadata.configure {
 tasks.named('processResources', ProcessResources) {
     filesMatching('*.mixins.json') {
         filter { String line -> line.replace('"JAVA_21"', "\"JAVA_${java_version}\"") }
-    }
-    filesMatching('gemrender.direct26.mixins.json') {
-        filter { String line -> line.contains('"EquipmentLayerRendererMixin"') ? null : line }
     }
 }
 

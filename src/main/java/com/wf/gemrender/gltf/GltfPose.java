@@ -24,15 +24,25 @@ public final class GltfPose {
 
     public static void evaluate(GltfPaletteLayout layout, GltfAnimation animation, float timeSeconds,
                                 Matrix4f[] palette, GltfMorphLayout morphs, float[] morphOut, Scratch scratch) {
-        NodeTable table = layout.nodeTable();
+        compose(layout, palette, morphs, morphOut, scratch, state(layout, animation, timeSeconds, scratch));
+    }
 
-        float[] state = scratch.state(table);
-
+    /** Node state of {@code animation} at {@code timeSeconds} over rest, in {@code scratch}: valid until its next use. */
+    public static float[] state(GltfPaletteLayout layout, GltfAnimation animation, float timeSeconds,
+                                Scratch scratch) {
+        float[] state = scratch.state(layout.nodeTable());
         if (animation != null) {
             animation.apply(timeSeconds, state);
         }
+        return state;
+    }
 
-        compose(layout, palette, morphs, morphOut, scratch, state);
+    /** As above, for a blend. */
+    public static float[] state(GltfPaletteLayout layout, AnimationBlend blend, Scratch scratch) {
+        NodeTable table = layout.nodeTable();
+        float[] state = scratch.state(table);
+        BlendEvaluator.evaluate(table, blend, state, scratch.blend);
+        return state;
     }
 
     public static void evaluate(GltfPaletteLayout layout, GltfAnimation[] animations, float[] times,
@@ -52,10 +62,7 @@ public final class GltfPose {
 
     public static void evaluate(GltfPaletteLayout layout, AnimationBlend blend, Matrix4f[] palette,
                                 GltfMorphLayout morphs, float[] morphOut, Scratch scratch) {
-        NodeTable table = layout.nodeTable();
-        float[] state = scratch.state(table);
-        BlendEvaluator.evaluate(table, blend, state, scratch.blend);
-        compose(layout, palette, morphs, morphOut, scratch, state);
+        compose(layout, palette, morphs, morphOut, scratch, state(layout, blend, scratch));
     }
 
     public static void evaluate(GltfPaletteLayout layout, float[] state, Matrix4f[] palette,

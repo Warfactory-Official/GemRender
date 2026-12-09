@@ -6,9 +6,14 @@ public final class DirectReload {
 
     public static void run() {
         ResidentModels.freeAll();
+        InstanceCull.freeAll();
         DirectRenderer.freeAll();
         DirectRenderer.releaseGuest();
         DirectProgram.getInstance()
                 .delete();
+        //? if <26.1 {
+        LayerRig.invalidate();
+        EntityCapture.invalidate();
+        //?}
     }
 }

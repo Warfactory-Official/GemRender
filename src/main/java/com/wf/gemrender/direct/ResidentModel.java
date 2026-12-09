@@ -3,6 +3,7 @@ package com.wf.gemrender.direct;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
 import com.wf.gemrender.gltf.GltfMesh;
+import com.wf.gemrender.gltf.MeshGeometry;
 import dev.engine_room.flywheel.api.model.Mesh;
 import dev.engine_room.flywheel.api.model.Model;
 
@@ -45,12 +46,11 @@ final class ResidentModel {
                     continue;
                 }
 
-                parts.add(new Part(ResidentMesh.upload(gltfMesh.geometry()), material, null));
+                parts.add(part(model, gltfMesh.geometry(), material, null));
             }
 
             for (GemRenderGltfModel.SlotMesh slot : model.slotMeshes()) {
-                parts.add(new Part(ResidentMesh.upload(slot.mesh().geometry()), DirectMaterial.of(slot.material()),
-                        slot.slot()));
+                parts.add(part(model, slot.mesh().geometry(), DirectMaterial.of(slot.material()), slot.slot()));
             }
 
             if (skipped > 0) {
@@ -67,6 +67,12 @@ final class ResidentModel {
         }
     }
 
+    private static Part part(GemRenderGltfModel model, MeshGeometry geometry, DirectMaterial material,
+                             @Nullable String slot) {
+        long boxes = InstanceCull.available() ? InstanceCull.register(geometry, model.bounds()) : 0L;
+        return new Part(ResidentMesh.upload(geometry), material, slot, (int) (boxes >>> 32), (int) boxes);
+    }
+
     List<Part> parts() {
         return parts;
     }
@@ -75,11 +81,15 @@ final class ResidentModel {
         for (Part part : parts) {
             part.mesh()
                     .delete();
+            InstanceCull.free(part.firstBox(), part.boxes());
         }
         parts.clear();
     }
 
-    /** {@code slot} non-null: texture from the submit's {@link TextureSlots}, unbound => not drawn. */
-    record Part(ResidentMesh mesh, DirectMaterial material, @Nullable String slot) {
+    /**
+     * {@code slot} non-null: texture from the submit's {@link TextureSlots}, unbound => not drawn. {@code boxes} = 0:
+     * never culled.
+     */
+    record Part(ResidentMesh mesh, DirectMaterial material, @Nullable String slot, int firstBox, int boxes) {
     }
 }

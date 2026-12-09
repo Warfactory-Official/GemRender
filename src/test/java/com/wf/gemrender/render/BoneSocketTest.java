@@ -162,11 +162,15 @@ class BoneSocketTest {
 
 		cache.endFrame();
 		assertThat(cache.pooledPalettes(size))
-				.as("and go back to the pool when it closes")
+				.as("kept one frame for carry-over")
+				.isZero();
+		cache.endFrame();
+		assertThat(cache.pooledPalettes(size))
+				.as("and go back to the pool when a frame passes unasked")
 				.isEqualTo(2);
 
-		cache.pose(RigFixture.layout(), bounds(), clip, 0.5f);
-		cache.pose(RigFixture.layout(), bounds(), clip, 1.0f);
+		cache.pose(RigFixture.layout(), bounds(), clip, 0.25f);
+		cache.pose(RigFixture.layout(), bounds(), clip, 1.5f);
 		assertThat(cache.pooledPalettes(size))
 				.as("the next frame's poses come out of the pool rather than the heap")
 				.isZero();

@@ -65,7 +65,7 @@ final class GuestRenderer {
             if (pass == DirectPass.SHADOW) {
                 for (DirectGuest.Batch batch : batches) {
                     DirectMaterial material = batch.material();
-                    float cutoff = material.blended() ? SHADOW_TRANSLUCENT_CUTOFF : material.alphaCutoff();
+                    float cutoff = batch.blended() ? SHADOW_TRANSLUCENT_CUTOFF : material.alphaCutoff();
                     draw(GuestPrograms.get(pipeline, Role.SHADOW, cutoff, null), batch, frame, false, false);
                 }
                 return;
@@ -76,7 +76,7 @@ final class GuestRenderer {
             List<DirectGuest.Batch> blended = new ArrayList<>();
             for (DirectGuest.Batch batch : batches) {
                 DirectMaterial material = batch.material();
-                if (material.blended()) {
+                if (batch.blended()) {
                     blended.add(batch);
                 } else {
                     draw(GuestPrograms.get(pipeline, opaque, material.alphaCutoff(), null), batch, frame, false,

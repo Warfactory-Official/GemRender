@@ -46,12 +46,20 @@ public final class LightFrame {
 
     private final List<Light> pool = new ArrayList<>();
     private Light[] visible = new Light[Lights.MAX];
-    private final LightGrid grid = new LightGrid();
+    private LightGrid grid;
+    private final Light[] shadedLights = new Light[Lights.MAX];
+    /** Grid inputs: camera section, count, per light absolute position, range, cone, axis. */
+    private double[] gridKey = new double[4 + 8 * Lights.MAX];
+    private double[] builtKey = new double[4 + 8 * Lights.MAX];
+    private int builtKeyLength = -1;
     private final LightOccupancy occupancy = new LightOccupancy();
     private final LightShadows shadows = new LightShadows();
     private final FrustumIntersection frustum = new FrustumIntersection();
     private final Matrix4f viewProjection = new Matrix4f();
     private final ByteBuffer ubo = MemoryUtil.memCalloc(UBO_BYTES);
+    /** {@link #fullBuffer} contents. */
+    private final ByteBuffer uploaded = MemoryUtil.memCalloc(UBO_BYTES);
+    private long uboUploads;
     private final Sink sink = new Sink();
     private final GpuStampTimer levelGpu = new GpuStampTimer();
 
@@ -68,6 +76,7 @@ public final class LightFrame {
     private int lastShadowDropped;
     private int lastFar;
     private long cpuNanos;
+    private long gridNanos;
     private long cpuSamples;
     private long frames;
 
@@ -94,6 +103,7 @@ public final class LightFrame {
         MemoryUtil.memFree(zeros);
         glBindBufferBase(GL_UNIFORM_BUFFER, UBO_BINDING, emptyBuffer);
         glBindBuffer(GL_UNIFORM_BUFFER, previous);
+        grid = new LightGrid(LightGridCompute.probe());
     }
 
     //? if >=26.1 {
@@ -141,7 +151,6 @@ public final class LightFrame {
         int camSz = (int) Math.floor(eye.z / 16.0);
         occupancy.update(Minecraft.getInstance().level, camSx, camSy, camSz);
         shadows.begin();
-        grid.begin();
         ubo.clear();
         ubo.putFloat((float) (eye.x - camSx * 16.0)).putFloat((float) (eye.y - camSy * 16.0))
                 .putFloat((float) (eye.z - camSz * 16.0)).putFloat(irView.ordinal());
@@ -170,7 +179,7 @@ public final class LightFrame {
             if (light.distance + 2.0 * light.boundR > near) {
                 far = farInsert(far, shaded, light.r + light.g + light.b);
             }
-            grid.add(shaded++, light, camSx, camSy, camSz, eye.x, eye.y, eye.z);
+            shadedLights[shaded++] = light;
         }
         ubo.putInt(28, shaded);
         ubo.putFloat(36, far);
@@ -180,19 +189,27 @@ public final class LightFrame {
         }
         ubo.position(UBO_BYTES).flip();
 
-        int previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
-        glBindBuffer(GL_UNIFORM_BUFFER, fullBuffer);
-        glBufferData(GL_UNIFORM_BUFFER, ubo, GL_STREAM_DRAW);
-        glBindBuffer(GL_UNIFORM_BUFFER, previous);
-        grid.upload();
+        if (uploaded.mismatch(ubo) >= 0) {
+            int previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
+            glBindBuffer(GL_UNIFORM_BUFFER, fullBuffer);
+            glBufferData(GL_UNIFORM_BUFFER, ubo, GL_STREAM_DRAW);
+            glBindBuffer(GL_UNIFORM_BUFFER, previous);
+            uploaded.clear().put(ubo).flip();
+            ubo.rewind();
+            uboUploads++;
+        }
         occupancy.upload();
         LightCookies.bind();
         glBindBufferBase(GL_UNIFORM_BUFFER, UBO_BINDING, shaded == 0 && night == 0.0f ? emptyBuffer : fullBuffer);
+        long gridStart = System.nanoTime();
+        buildGrid(shaded, camSx, camSy, camSz);
+        gridNanos += System.nanoTime() - gridStart;
         shadows.trace();
         active = shaded > 0 || night > 0.0f;
         IrTarget.pass(irView == Lights.IrView.SPLIT);
 
         Arrays.fill(visible, 0, count, null);
+        Arrays.fill(shadedLights, 0, shaded, null);
         lastCollected = collected;
         lastVisible = count;
         lastShaded = shaded;
@@ -200,6 +217,44 @@ public final class LightFrame {
         lastShadowDropped = dropped;
         cpuNanos += System.nanoTime() - start;
         cpuSamples++;
+    }
+
+    /**
+     * Rebuilt only when its inputs moved. Kept across camera motion inside one section: cell tests are
+     * camera-relative floats, a rebuild after motion differs by rounding only (bound boxes padded).
+     */
+    private void buildGrid(int shaded, int camSx, int camSy, int camSz) {
+        double[] key = gridKey;
+        int n = 0;
+        key[n++] = camSx;
+        key[n++] = camSy;
+        key[n++] = camSz;
+        key[n++] = shaded;
+        for (int i = 0; i < shaded; i++) {
+            Light light = shadedLights[i];
+            key[n++] = light.x;
+            key[n++] = light.y;
+            key[n++] = light.z;
+            key[n++] = light.range;
+            key[n++] = light.spot ? light.cosOuter : -2.0;
+            key[n++] = light.dx;
+            key[n++] = light.dy;
+            key[n++] = light.dz;
+        }
+        if (n == builtKeyLength && Arrays.equals(key, 0, n, builtKey, 0, n)) {
+            grid.bind();
+            return;
+        }
+        gridKey = builtKey;
+        builtKey = key;
+        builtKeyLength = n;
+        float fx = ubo.getFloat(0), fy = ubo.getFloat(4), fz = ubo.getFloat(8);
+        grid.begin();
+        for (int i = 0; i < shaded; i++) {
+            grid.add(i, shadedLights[i], camSx, camSy, camSz, fx, fy, fz);
+        }
+        grid.upload();
+        grid.bind();
     }
 
     public void end() {
@@ -215,8 +270,9 @@ public final class LightFrame {
     public String report() {
         return "lightsCollected=" + lastCollected + " lightsVisible=" + lastVisible + " lightsShaded=" + lastShaded
                 + " far=" + lastFar + " glares=" + LightGlare.lastDrawn + " shafts=" + LightShafts.lastDrawn + " shadowed=" + lastShadowed + " shadowDropped=" + lastShadowDropped
-                + " cellTests=" + grid.cellTests() + " cellsLit=" + grid.cellsLit()
+                + " " + (grid == null ? "grid=none" : grid.report()) + " uboUploads=" + uboUploads
                 + " lightCpuUs=" + (cpuSamples == 0 ? 0 : cpuNanos / cpuSamples / 1000)
+                + " gridNs=" + (cpuSamples == 0 ? 0 : gridNanos / cpuSamples)
                 + " " + occupancy.report(cpuSamples) + " " + shadows.report()
                 + " levelGpuUs=" + levelGpu.meanMicros();
     }
@@ -239,6 +295,11 @@ public final class LightFrame {
 
     public void resetRun() {
         cpuNanos = 0;
+        gridNanos = 0;
+        uboUploads = 0;
+        if (grid != null) {
+            grid.resetRun();
+        }
         cpuSamples = 0;
         levelGpu.reset();
         occupancy.resetRun();
@@ -326,7 +387,7 @@ public final class LightFrame {
         double x, y, z;
         float range, r, g, b;
         boolean spot;
-        float dx, dy, dz, ux, uy, uz, cosOuter, spotScale;
+        float dx, dy, dz, ux, uy, uz, cosOuter, sinOuter, spotScale;
         int cookie;
         boolean shadow;
         boolean ir;
@@ -356,6 +417,7 @@ public final class LightFrame {
             this.uy = uy;
             this.uz = uz;
             this.cosOuter = cosOuter;
+            this.sinOuter = spot ? (float) Math.sqrt(1.0 - cosOuter * cosOuter) : 0.0f;
             this.spotScale = spotScale;
             this.cookie = cookie;
             this.shadow = shadow;
@@ -377,7 +439,7 @@ public final class LightFrame {
                 float offset;
                 if (cosOuter < (float) Math.sqrt(0.5)) {
                     offset = range * cosOuter;
-                    boundR = range * (float) Math.sqrt(1.0 - cosOuter * cosOuter);
+                    boundR = range * sinOuter;
                 } else {
                     offset = range / (2.0f * cosOuter);
                     boundR = offset;
@@ -394,7 +456,7 @@ public final class LightFrame {
             out.putFloat(r).putFloat(g).putFloat(b).putFloat(cookie);
             out.putFloat(dx).putFloat(dy).putFloat(dz).putFloat(spot ? cosOuter : -2.0f);
             out.putFloat(ux).putFloat(uy).putFloat(uz).putFloat(spotScale);
-            out.putFloat(tile).putFloat(ir ? 1.0f : 0.0f).putFloat(softness).putFloat(0.0f);
+            out.putFloat(tile).putFloat(ir ? 1.0f : 0.0f).putFloat(softness).putFloat(sinOuter);
         }
     }
 }

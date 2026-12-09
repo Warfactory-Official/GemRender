@@ -1,5 +1,6 @@
 package com.wf.gemrender.direct;
 
+import com.wf.gemrender.Ids;
 import com.wf.gemrender.render.GlState;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -18,18 +19,20 @@ import com.wf.gemrender.render.PassState;
 import com.wf.gemrender.render.Vanilla;
 import com.wf.gemrender.volume.SceneDepth;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.*;
 
 import static org.lwjgl.opengl.GL11C.*;
 import static org.lwjgl.opengl.GL20C.GL_CURRENT_PROGRAM;
 import static org.lwjgl.opengl.GL30C.GL_VERTEX_ARRAY_BINDING;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL40C;
 import static org.lwjgl.opengl.GL33C.*;
 import static org.lwjgl.opengl.GL33C.glGetInteger;
 
@@ -37,6 +40,13 @@ public final class DirectRenderer {
     static final int UNIT_ATLAS = 0;
     static final int UNIT_OVERLAY = 1;
     static final int UNIT_LIGHTMAP = 2;
+    static final int UNIT_GLINT = 3;
+
+    private static final ResourceLocation GLINT_ENTITY = Ids.vanilla("textures/misc/enchanted_glint_entity.png");
+    private static final ResourceLocation GLINT_ITEM = Ids.vanilla("textures/misc/enchanted_glint_item.png");
+    /** Glint coordinate = mesh position (x + z, y), mesh units; vanilla's UV density times its texture scale (0.16 / 8). */
+    private static final float GLINT_ENTITY_SCALE = 0.16f * 0.25f;
+    private static final float GLINT_ITEM_SCALE = 8.0f / 64.0f;
 
     private static final float QUANTUM_SECONDS = 1.0f / 128.0f;
     /** Packed light no level produces => {@link TextureSlots#emissive}. */
@@ -44,7 +54,19 @@ public final class DirectRenderer {
     /** Bit 15 of the packed block light (<= 240) => {@link TextureSlots#emissionMask}; instance light x biased by -4. */
     private static final int MASKED = 1 << 15;
 
-    private static final Map<DirectPass, PassQueue> QUEUES = new EnumMap<>(DirectPass.class);
+    /** GUI and HAND queues; LEVEL and SHADOW live in the open {@link LevelFrame}. */
+    private static final Map<DirectPass, PassQueue> SCREEN_QUEUES = new EnumMap<>(DirectPass.class);
+
+    /** Index {@code max(levelDepth - 1, 0)} = open level; pooled, never shrinks. */
+    private static final List<LevelFrame> FRAMES = new ArrayList<>(List.of(new LevelFrame()));
+    /** Open levels (renderLevel, {@link DirectScope}); 0 => LEVEL submits go to GUI. */
+    private static int levelDepth;
+
+    /** Queues one flush stages into the ring, in order; the pass's own queue last. */
+    private static final PassQueue[] STAGED = new PassQueue[4];
+    private static int stagedCount;
+
+    private static final Matrix4f GLINT_MATRIX = new Matrix4f();
 
     private static final PassState PASS_STATE = new PassState();
 
@@ -57,8 +79,6 @@ public final class DirectRenderer {
     private static boolean guiQueued;
 
     private static boolean itemFlush;
-
-    private static boolean inLevel;
 
     //? if >=26.1 {
 	
@@ -83,227 +103,184 @@ public final class DirectRenderer {
         ResidentModels.free(model);
     }
 
-    public static void submit(GemRenderGltfModel model, @Nullable GltfAnimation clip, float seconds,
-                              Matrix4f pose, int light, int overlay, int argb, DirectPass pass) {
-        submit(model, clip, seconds, pose, light, overlay, argb, pass, VariantUv.NONE);
-    }
-
-    public static void submit(GemRenderGltfModel model, @Nullable GltfAnimation clip, float seconds,
-                              Matrix4f pose, int light, int overlay, int argb, DirectPass pass, VariantUv variant) {
-        submit(model, clip, seconds, pose, light, overlay, argb, pass, variant, TextureSlots.NONE);
-    }
-
-    public static void submit(GemRenderGltfModel model, @Nullable GltfAnimation clip, float seconds,
-                              Matrix4f pose, int light, int overlay, int argb, DirectPass pass, VariantUv variant,
-                              TextureSlots slots) {
-        RenderSystem.assertOnRenderThread();
-
-        if (!DirectProgram.getInstance()
-                .ensureCreated()) {
+    /**
+     * {@code clip} at {@code seconds} ({@code null} => rest pose). One palette per (model, clip, instant quantised to
+     * 1/128 s) per pass, shared by every submit landing on it. {@code slots} binds the model's texture slots (unbound
+     * => those meshes not drawn). Render thread.
+     */
+    public static void submit(GemRenderGltfModel model, @Nullable GltfAnimation clip, float seconds, Matrix4f pose,
+                              int light, int overlay, int argb, DirectPass pass, VariantUv variant, TextureSlots slots,
+                              DrawLook look) {
+        ResidentModel resident = prepare(model, pass, look);
+        if (resident == null) {
             return;
         }
-
-        ResidentModel resident = ResidentModels.get(model);
-        if (resident == null || resident.parts()
-                .isEmpty()) {
-            return;
-        }
-
-        DirectPass queued = queueFor(pass);
-        DirectStats.submitBegin();
-        guiQueued |= queued == DirectPass.GUI;
-
-        PassQueue queue = QUEUES.computeIfAbsent(queued, key -> new PassQueue());
-        PaletteSlot slot = stagePalette(queue, model, clip, seconds, queued);
-
-        enqueue(queue, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, slots);
-
+        DirectPass queued = prepared;
+        PaletteSlot slot = stagePalette(queue(queued), model, clip, seconds, queued);
+        enqueue(queued, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, slots, look);
         DirectStats.submitEnd(queued);
     }
 
     /**
-     * A blended pose; one evaluation per distinct quantized blend per pass, as the single-clip form
-     * shares per (clip, instant).
+     * A blended pose; one evaluation per distinct quantised blend per pass, as {@link #submit(GemRenderGltfModel,
+     * GltfAnimation, float, Matrix4f, int, int, int, DirectPass, VariantUv, TextureSlots, DrawLook) the clip form}
+     * shares per (clip, instant). A one-clip or rest blend is that form.
      */
-    public static void submit(GemRenderGltfModel model, AnimationBlend blend, Matrix4f pose, int light,
-                              int overlay, int argb, DirectPass pass, VariantUv variant) {
-        submit(model, blend, pose, light, overlay, argb, pass, variant, TextureSlots.NONE);
-    }
-
-    public static void submit(GemRenderGltfModel model, AnimationBlend blend, Matrix4f pose, int light,
-                              int overlay, int argb, DirectPass pass, VariantUv variant, TextureSlots slots) {
+    public static void submit(GemRenderGltfModel model, AnimationBlend blend, Matrix4f pose, int light, int overlay,
+                              int argb, DirectPass pass, VariantUv variant, TextureSlots slots, DrawLook look) {
         BLEND_PROBE.set(model, 0, blend, QUANTUM_SECONDS, PoseCache.weightSteps(0));
         if (BLEND_PROBE.isSingleClip() || BLEND_PROBE.isRest()) {
             GltfAnimation clip = BLEND_PROBE.isRest() ? null : BLEND_PROBE.clip(0);
-            submit(model, clip, clip == null ? 0.0f : BLEND_PROBE.time(0), pose, light, overlay, argb, pass,
-                    variant, slots);
+            submit(model, clip, clip == null ? 0.0f : BLEND_PROBE.time(0), pose, light, overlay, argb, pass, variant,
+                    slots, look);
             return;
         }
-        RenderSystem.assertOnRenderThread();
-
-        if (!DirectProgram.getInstance()
-                .ensureCreated()) {
+        ResidentModel resident = prepare(model, pass, look);
+        if (resident == null) {
             return;
         }
-
-        ResidentModel resident = ResidentModels.get(model);
-        if (resident == null || resident.parts()
-                .isEmpty()) {
-            return;
-        }
-
-        DirectPass queued = queueFor(pass);
-        DirectStats.submitBegin();
-        guiQueued |= queued == DirectPass.GUI;
-
-        PassQueue queue = QUEUES.computeIfAbsent(queued, key -> new PassQueue());
+        DirectPass queued = prepared;
+        PassQueue queue = queue(queued);
         boolean shared = !BLEND_PROBE.isPrivate();
         PaletteSlot slot = shared ? queue.blendPalettes.get(BLEND_PROBE) : null;
         if (slot != null) {
             DirectStats.palette(queued, true);
         } else {
             DirectStats.palette(queued, false);
-            Matrix4f[] palette = SCRATCH.palette(model.jointCount());
-            float[] morphBlock = model.morphs()
-                    .isEmpty() ? null : SCRATCH.morphBlock(model.morphs()
-                    .blockFloats());
             BLEND_PROBE.load(BLEND_LOADED);
-            GltfPose.evaluate(model.layout(), BLEND_LOADED, palette, model.morphs(), morphBlock, SCRATCH);
-            slot = stage(model, palette, morphBlock);
+            slot = stageState(model, GltfPose.state(model.layout(), BLEND_LOADED, SCRATCH));
             if (shared) {
                 queue.blendPalettes.put(BLEND_PROBE.copy(), slot);
             }
         }
-
-        enqueue(queue, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, slots);
-
+        enqueue(queued, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, slots, look);
         DirectStats.submitEnd(queued);
     }
 
-    public static void submit(GemRenderGltfModel model, float[] state, Matrix4f pose, int light,
-                              int overlay, int argb, DirectPass pass) {
-        submit(model, state, pose, light, overlay, argb, pass, VariantUv.NONE);
-    }
-
-    public static void submit(GemRenderGltfModel model, float[] state, Matrix4f pose, int light,
-                              int overlay, int argb, DirectPass pass, VariantUv variant) {
-        RenderSystem.assertOnRenderThread();
-
-        if (!DirectProgram.getInstance()
-                .ensureCreated()) {
+    /** Node {@code state} ({@code GltfPose.state} layout) composed by the bone heap; same state => resident palette. */
+    public static void submitState(GemRenderGltfModel model, float[] state, Matrix4f pose, int light, int overlay,
+                                   int argb, DirectPass pass, VariantUv variant, TextureSlots slots, DrawLook look) {
+        ResidentModel resident = prepare(model, pass, look);
+        if (resident == null) {
             return;
         }
-
-        ResidentModel resident = ResidentModels.get(model);
-        if (resident == null || resident.parts()
-                .isEmpty()) {
-            return;
-        }
-
-        DirectPass queued = queueFor(pass);
-        DirectStats.submitBegin();
-        guiQueued |= queued == DirectPass.GUI;
-
-        Matrix4f[] palette = SCRATCH.palette(model.jointCount());
-        float[] morphBlock = model.morphs()
-                .isEmpty() ? null : SCRATCH.morphBlock(model.morphs()
-                .blockFloats());
-        GltfPose.evaluate(model.layout(), state, palette, model.morphs(), morphBlock, SCRATCH);
-
-        PassQueue queue = QUEUES.computeIfAbsent(queued, key -> new PassQueue());
-        PaletteSlot slot = stage(model, palette, morphBlock);
+        DirectPass queued = prepared;
+        PaletteSlot slot = stageState(model, state);
         DirectStats.palette(queued, false);
-
-        enqueue(queue, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, TextureSlots.NONE);
-
+        enqueue(queued, resident, pose, slot, light, overlay, argb, variant, Paint.NONE, 0, 0, slots, look);
         DirectStats.submitEnd(queued);
     }
 
     /**
-     * A palette the caller already posed (e.g. a world visual's), painted like
-     * {@link com.wf.gemrender.render.GemRenderInstance#paint}. {@code paint} only on a {@code paintable()} model;
-     * {@code restPalette} = its {@code restPalette()}, ignored unpainted.
+     * A palette the caller posed: final skin matrices (mesh space -> {@code pose} space),
+     * {@link GemRenderGltfModel#jointCount} long; {@code morphBlock} null => no morph deltas. Painted like
+     * {@link com.wf.gemrender.render.GemRenderInstance#paint}: {@code paint} only on a {@code paintable()} model,
+     * {@code restPalette} = its {@code restPalette()}, required painted, ignored unpainted.
      */
-    public static void submit(GemRenderGltfModel model, Matrix4f[] palette, @Nullable float[] morphBlock,
-                              Matrix4f pose, int light, int overlay, int argb, DirectPass pass, VariantUv variant,
-                              Paint paint, int reference, Matrix4f[] restPalette) {
-        submit(model, palette, morphBlock, pose, light, overlay, argb, pass, variant, paint, reference, restPalette,
-                TextureSlots.NONE);
-    }
-
-    /** As above; {@code slots} binds the model's texture slots (unbound => those meshes not drawn). */
-    public static void submit(GemRenderGltfModel model, Matrix4f[] palette, @Nullable float[] morphBlock,
-                              Matrix4f pose, int light, int overlay, int argb, DirectPass pass, VariantUv variant,
-                              Paint paint, int reference, Matrix4f[] restPalette, TextureSlots slots) {
-        RenderSystem.assertOnRenderThread();
-
-        if (!DirectProgram.getInstance()
-                .ensureCreated()) {
+    public static void submitPalette(GemRenderGltfModel model, Matrix4f[] palette, @Nullable float[] morphBlock,
+                                     Matrix4f pose, int light, int overlay, int argb, DirectPass pass,
+                                     VariantUv variant, TextureSlots slots, DrawLook look, Paint paint, int reference,
+                                     @Nullable Matrix4f[] restPalette) {
+        ResidentModel resident = prepare(model, pass, look);
+        if (resident == null) {
             return;
         }
-
-        ResidentModel resident = ResidentModels.get(model);
-        if (resident == null || resident.parts()
-                .isEmpty()) {
-            return;
-        }
-
-        DirectPass queued = queueFor(pass);
-        DirectStats.submitBegin();
-        guiQueued |= queued == DirectPass.GUI;
-
-        PassQueue queue = QUEUES.computeIfAbsent(queued, key -> new PassQueue());
+        DirectPass queued = prepared;
         PaletteSlot slot = stage(model, palette, morphBlock);
         int restBase = paint.isNone() ? 0 : BoneBuffer.direct()
                 .addSharedPalette(restPalette, model.jointCount());
         DirectStats.palette(queued, false);
-
-        enqueue(queue, resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase, slots);
-
+        enqueue(queued, resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase, slots, look);
         DirectStats.submitEnd(queued);
     }
 
-    /**
-     * Only the model's slot meshes, at an already posed palette: the body is drawn elsewhere (a world visual).
-     * Unbound slots draw nothing.
-     */
-    public static void submitSlots(GemRenderGltfModel model, Matrix4f[] palette, @Nullable float[] morphBlock,
-                                   Matrix4f pose, int light, int overlay, int argb, DirectPass pass,
-                                   TextureSlots slots) {
+    /** Pass {@link #prepare} chose; render thread. */
+    private static DirectPass prepared = DirectPass.LEVEL;
+
+    /** Resident model to draw, {@link #prepared} set and stats begun; null => nothing to draw. */
+    @Nullable
+    private static ResidentModel prepare(GemRenderGltfModel model, DirectPass pass, DrawLook look) {
         RenderSystem.assertOnRenderThread();
-
-        if (model.slotMeshes().isEmpty() || !DirectProgram.getInstance()
+        if (look.slotsOnly() && model.slotMeshes()
+                .isEmpty() || !DirectProgram.getInstance()
                 .ensureCreated()) {
-            return;
+            return null;
         }
-
         ResidentModel resident = ResidentModels.get(model);
-        if (resident == null) {
-            return;
+        if (resident == null || resident.parts()
+                .isEmpty()) {
+            return null;
         }
-
-        DirectPass queued = queueFor(pass);
+        prepared = queueFor(pass);
         DirectStats.submitBegin();
-        guiQueued |= queued == DirectPass.GUI;
+        guiQueued |= prepared == DirectPass.GUI;
+        return resident;
+    }
 
-        PassQueue queue = QUEUES.computeIfAbsent(queued, key -> new PassQueue());
-        PaletteSlot slot = stage(model, palette, morphBlock);
-        DirectStats.palette(queued, false);
+    private static PassQueue queue(DirectPass pass) {
+        return switch (pass) {
+            case LEVEL -> frame().level;
+            case SHADOW -> frame().shadow;
+            default -> SCREEN_QUEUES.computeIfAbsent(pass, key -> new PassQueue());
+        };
+    }
 
-        enqueue(queue, resident, pose, slot, light, overlay, argb, VariantUv.NONE, Paint.NONE, 0, 0, slots, true);
+    private static LevelFrame frame() {
+        return FRAMES.get(Math.max(levelDepth - 1, 0));
+    }
 
-        DirectStats.submitEnd(queued);
+    /** New level frame on top; returns its depth. */
+    static int pushLevel(boolean outlines) {
+        RenderSystem.assertOnRenderThread();
+        levelDepth++;
+        if (FRAMES.size() < levelDepth) {
+            FRAMES.add(new LevelFrame());
+        }
+        LevelFrame frame = frame();
+        frame.outlines = outlines;
+        frame.sceneDepthTaken = false;
+        return levelDepth;
+    }
+
+    static void popLevel() {
+        levelDepth--;
+    }
+
+    /** Open frame keeps outline copies. */
+    static boolean levelOutlines() {
+        return frame().outlines;
+    }
+
+    static int levelDepth() {
+        return levelDepth;
+    }
+
+    /** Open frame still holds LEVEL records (body, held, outline or glint copies). */
+    static boolean levelPending() {
+        LevelFrame frame = frame();
+        return !frame.level.isEmptyWithGlints() || !frame.held.isEmpty() || !frame.outlineCopies.isEmpty();
+    }
+
+    private static void enqueue(DirectPass queued, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
+                                int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
+                                TextureSlots slots, DrawLook look) {
+        if (look.body()) {
+            enqueue(queue(queued), resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase,
+                    slots, look.slotsOnly(), look.translucent());
+        }
+        if (look.outlined() && queued == DirectPass.LEVEL && levelOutlines()) {
+            enqueue(frame().outlineCopies, resident, pose, slot, light, overlay, 0xFF000000 | look.outline(), variant, paint,
+                    reference, restBase, slots, look.slotsOnly(), false);
+        }
+        if (look.body() && look.glint() != DrawLook.Glint.NONE) {
+            enqueue(queue(queued).glints(look.glint() == DrawLook.Glint.ITEM), resident, pose, slot, light, overlay,
+                    argb, variant, paint, reference, restBase, slots, look.slotsOnly(), false);
+        }
     }
 
     private static void enqueue(PassQueue queue, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
                                 int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
-                                TextureSlots slots) {
-        enqueue(queue, resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase, slots, false);
-    }
-
-    private static void enqueue(PassQueue queue, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
-                                int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
-                                TextureSlots slots, boolean slotsOnly) {
+                                TextureSlots slots, boolean slotsOnly, boolean translucent) {
         for (ResidentModel.Part part : resident.parts()) {
             if (slotsOnly && part.slot() == null) {
                 continue;
@@ -311,13 +288,13 @@ public final class DirectRenderer {
             Batch batch;
             int partLight = light;
             if (part.slot() == null) {
-                batch = queue.batch(part);
+                batch = queue.batch(part, null, translucent);
             } else {
                 ResourceLocation texture = slots.texture(part.slot());
                 if (texture == null) {
                     continue;
                 }
-                batch = queue.batch(part, texture);
+                batch = queue.batch(part, texture, translucent);
                 partLight = slots.emissive(part.slot()) ? EMISSIVE : slots.emissionMask(part.slot()) ? light | MASKED : light;
             }
             write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase);
@@ -334,6 +311,23 @@ public final class DirectRenderer {
         return new PaletteSlot(boneBase, morphBase);
     }
 
+    /** Palette composed from {@code state} by the bone heap; morph weights from it on the CPU. */
+    private static PaletteSlot stageState(GemRenderGltfModel model, float[] state) {
+        BoneBuffer bones = BoneBuffer.direct();
+        int boneBase = bones.addState(model.layout(), state);
+        int morphBase = 0;
+        if (!model.morphs()
+                .isEmpty()) {
+            int floats = model.morphs()
+                    .blockFloats();
+            float[] block = SCRATCH.morphBlock(floats);
+            model.morphs()
+                    .writeBlock(block, state);
+            morphBase = bones.addMorphBlock(block, floats);
+        }
+        return new PaletteSlot(boneBase, morphBase);
+    }
+
     private static PaletteSlot stagePalette(PassQueue queue, GemRenderGltfModel model,
                                             @Nullable GltfAnimation clip, float seconds, DirectPass pass) {
         float time = clip == null ? 0.0f : clip.loop(seconds);
@@ -347,15 +341,7 @@ public final class DirectRenderer {
         }
         DirectStats.palette(pass, false);
 
-        Matrix4f[] palette = SCRATCH.palette(model.jointCount());
-        float[] morphBlock = model.morphs()
-                .isEmpty() ? null : SCRATCH.morphBlock(model.morphs()
-                .blockFloats());
-
-        GltfPose.evaluate(model.layout(), clip, instant * QUANTUM_SECONDS, palette, model.morphs(),
-                morphBlock, SCRATCH);
-
-        PaletteSlot slot = stage(model, palette, morphBlock);
+        PaletteSlot slot = stageState(model, GltfPose.state(model.layout(), clip, instant * QUANTUM_SECONDS, SCRATCH));
         queue.palettes.put(key, slot);
         return slot;
     }
@@ -405,13 +391,14 @@ public final class DirectRenderer {
         if (pass != DirectPass.LEVEL) {
             return pass;
         }
-        if (!inLevel) {
+        if (levelDepth == 0) {
             return DirectPass.GUI;
         }
         return guest != null && guest.active() && guest.shadowPass() ? DirectPass.SHADOW : pass;
         //?}
     }
 
+    @ApiStatus.Internal
     public static void installGuest(DirectGuest installed) {
         guest = installed;
     }
@@ -422,18 +409,24 @@ public final class DirectRenderer {
         }
     }
 
+    /** {@code renderLevel} HEAD: {@link DirectScope#level()}. */
+    @ApiStatus.Internal
     public static void beginLevel() {
-        inLevel = true;
+        DirectScope.level();
     }
 
+    /** {@code renderLevel} RETURN. */
+    @ApiStatus.Internal
     public static void endLevel() {
-        inLevel = false;
+        DirectScope.endLevel();
     }
 
+    @ApiStatus.Internal
     public static void beginItemFlush() {
         itemFlush = true;
     }
 
+    @ApiStatus.Internal
     public static void endItemFlush() {
         itemFlush = false;
     }
@@ -462,6 +455,7 @@ public final class DirectRenderer {
 	}
     *///?}
 
+    /** GUI submits drawn now (a screen's own models, before what it draws over them). */
     public static void flushGui() {
         if (itemFlush && guiQueued) {
             return;
@@ -469,6 +463,12 @@ public final class DirectRenderer {
         flush(DirectPass.GUI);
     }
 
+    /** HAND submits drawn now, into the bound framebuffer with RenderSystem's matrices. */
+    public static void flushHand() {
+        flush(DirectPass.HAND);
+    }
+
+    @ApiStatus.Internal
     public static void flush(DirectPass pass) {
         RenderSystem.assertOnRenderThread();
 
@@ -476,23 +476,27 @@ public final class DirectRenderer {
             guiQueued = false;
         }
 
-        PassQueue queue = QUEUES.get(pass);
-        if (pass == DirectPass.LEVEL && !HELD.isEmpty()) {
-            queue = QUEUES.computeIfAbsent(pass, key -> new PassQueue());
-            restoreHeld(queue);
+        PassQueue queue = queue(pass);
+        if (pass == DirectPass.LEVEL) {
+            restoreHeld(frame().held, queue);
         }
         draw(pass, queue);
     }
 
     private static void draw(DirectPass pass, PassQueue queue) {
-        if (queue == null || queue.isEmpty()) {
-            if (queue != null) {
-                queue.reset();
-            }
+        PassQueue outlineCopies = frame().outlineCopies;
+        boolean outlines = pass == DirectPass.LEVEL && !outlineCopies.isEmpty();
+        PassQueue entityGlints = nonEmpty(queue.entityGlints);
+        PassQueue itemGlints = nonEmpty(queue.itemGlints);
+        if (!outlines && entityGlints == null && itemGlints == null && queue.isEmpty()) {
+            queue.reset();
             return;
         }
 
         if (pass != DirectPass.GUI && guest != null && guest.active()) {
+            // TODO: outlines and glint under a shaderpack (Iris owns the entity outline target; no glint program).
+            outlineCopies.reset();
+            queue.resetGlints();
             flushGuest(pass, queue);
             return;
         }
@@ -500,12 +504,15 @@ public final class DirectRenderer {
         DirectProgram program = DirectProgram.getInstance();
         if (!program.ensureCreated()) {
             queue.reset();
+            outlineCopies.reset();
+            queue.resetGlints();
             return;
         }
 
         int previousProgram = glGetInteger(GL_CURRENT_PROGRAM);
         int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         boolean previousCull = glGetInteger(GL_CULL_FACE) != 0;
+        int previousIndirect = -1;
         PASS_STATE.save();
 
         DirectStats.flushBegin(pass);
@@ -520,9 +527,30 @@ public final class DirectRenderer {
             if (pass == DirectPass.HAND) {
                 HandLayer.begin();
             }
+            Matrix4f modelView = new Matrix4f(Vanilla.modelViewMatrix());
+            Matrix4f projection = new Matrix4f(DirectVanilla.projection());
+            InstanceRing ring = InstanceRing.direct();
+            if (ring.cull()) {
+                previousIndirect = glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING);
+            }
+            stagedCount = 0;
+            if (outlines) {
+                STAGED[stagedCount++] = outlineCopies;
+            }
+            if (entityGlints != null) {
+                STAGED[stagedCount++] = entityGlints;
+            }
+            if (itemGlints != null) {
+                STAGED[stagedCount++] = itemGlints;
+            }
+            STAGED[stagedCount++] = queue;
+            stageInstances(projection.mul(modelView, new Matrix4f()));
+            if (ring.cull()) {
+                glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
+            }
+
             program.use();
-            program.matrices(new Matrix4f(Vanilla.modelViewMatrix()),
-                    new Matrix4f(DirectVanilla.projection()));
+            program.matrices(modelView, projection);
 
             Vector3f[] lights = DirectVanilla.lightDirections();
             program.lightDirections(lights[0], lights[1]);
@@ -537,16 +565,30 @@ public final class DirectRenderer {
 
             drawsLastFlush = 0;
             instancesLastFlush = 0;
-            boolean behindWater = pass == DirectPass.LEVEL && sceneDepthTaken;
-            sceneDepthTaken = false;
+            boolean behindWater = pass == DirectPass.LEVEL && frame().sceneDepthTaken;
+            if (pass == DirectPass.LEVEL) {
+                frame().sceneDepthTaken = false;
+            }
+            if (outlines) {
+                drawOutlines(program, outlineCopies);
+            }
             drawPile(queue, program, false, false);
             drawPile(queue, program, true, behindWater);
+            if (entityGlints != null) {
+                drawGlint(entityGlints, program, GLINT_ENTITY, GLINT_ENTITY_SCALE);
+            }
+            if (itemGlints != null) {
+                drawGlint(itemGlints, program, GLINT_ITEM, GLINT_ITEM_SCALE);
+            }
             palettesLastFlush = queue.palettes.size() + queue.blendPalettes.size();
         } finally {
             HandLayer.end();
             DirectVanilla.unbindTextures(UNIT_ATLAS, UNIT_OVERLAY, UNIT_LIGHTMAP);
 
             glBindVertexArray(previousVao);
+            if (previousIndirect >= 0) {
+                glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, previousIndirect);
+            }
             GlStateManager._glUseProgram(previousProgram);
             PASS_STATE.restore();
             if (previousCull) {
@@ -559,101 +601,66 @@ public final class DirectRenderer {
             DirectStats.flushEnd(pass, drawsLastFlush, instancesLastFlush);
 
             queue.reset();
+            queue.resetGlints();
         }
     }
 
-    /** Blended instances {@link #flushOpaque} held back, and a copy of the bone data they index. */
-    private static final PassQueue HELD = new PassQueue();
-    private static float[] heldBones = new float[0];
-    private static int heldFloats;
+    @Nullable
+    private static PassQueue nonEmpty(@Nullable PassQueue queue) {
+        return queue == null || queue.isEmpty() ? null : queue;
+    }
 
     /**
      * {@link #flush} of the opaque parts only: blended ones wait for the next {@link #flush} of {@code pass}, so what
-     * vanilla draws in between (clouds) goes behind them, not over. Staging restarts at each upload: their bone data
-     * is copied and their bases rebased onto the copy. Guest pipelines draw everything at once.
+     * vanilla draws in between (clouds) goes behind them, not over. Guest pipelines draw everything at once.
      */
+    @ApiStatus.Internal
     public static void flushOpaque(DirectPass pass) {
         RenderSystem.assertOnRenderThread();
-        PassQueue queue = QUEUES.get(pass);
-        if (queue == null) {
-            return;
-        }
+        PassQueue queue = queue(pass);
         if (guest != null && guest.active()) {
             flush(pass);
             return;
         }
-        int shift = -1;
+        LevelFrame frame = frame();
         for (Batch batch : queue.order) {
-            if (batch.count == 0 || !batch.part.material()
-                    .blended()) {
+            if (batch.count == 0 || !batch.blended()) {
                 continue;
             }
-            if (shift < 0) {
-                shift = holdBones();
-            }
-            Batch held = batch.texture == null ? HELD.batch(batch.part) : HELD.batch(batch.part, batch.texture);
+            Batch held = frame.held.batch(batch.part, batch.texture, batch.translucent);
             long from = MemoryUtil.memAddress(batch.instances);
             for (int i = 0; i < batch.count; i++) {
                 int to = held.reserve();
                 long address = MemoryUtil.memAddress(held.instances) + to;
                 MemoryUtil.memCopy(from + (long) i * ResidentMesh.INSTANCE_STRIDE, address,
                         ResidentMesh.INSTANCE_STRIDE);
-                rebase(address, shift);
             }
             batch.reset();
         }
         draw(pass, queue);
-        if (pass == DirectPass.LEVEL && !HELD.isEmpty()) {
+        if (pass == DirectPass.LEVEL && !frame.held.isEmpty()) {
             SceneDepth.getInstance()
                     .capture();
-            sceneDepthTaken = true;
+            frame.sceneDepthTaken = true;
         }
     }
 
-    /** Depth before translucent terrain taken this frame: {@link #HELD} tests against it, not against water's. */
-    private static boolean sceneDepthTaken;
-
-    /** The staged bone floats appended to {@link #heldBones}; their offset there. */
-    private static int holdBones() {
-        BoneBuffer bones = BoneBuffer.direct();
-        int n = bones.stagedFloats();
-        int at = heldFloats;
-        if (at + n > heldBones.length) {
-            heldBones = Arrays.copyOf(heldBones, Math.max(at + n, heldBones.length * 2));
-        }
-        bones.copyStaged(heldBones, at);
-        heldFloats = at + n;
-        return at;
-    }
-
-    /** An instance's bone, morph and rest bases moved by {@code floats} (matrix-aligned). */
-    private static void rebase(long address, int floats) {
-        int matrices = floats / 16;
-        MemoryUtil.memPutInt(address + 64, MemoryUtil.memGetInt(address + 64) + matrices);
-        MemoryUtil.memPutInt(address + 68, MemoryUtil.memGetInt(address + 68) + floats);
-        MemoryUtil.memPutFloat(address + 112, MemoryUtil.memGetFloat(address + 112) + matrices);
-    }
-
-    /** {@link #HELD} back into {@code queue}, its bone copy restaged: before a full flush. */
-    private static void restoreHeld(PassQueue queue) {
-        int base = heldFloats == 0 ? 0 : BoneBuffer.direct()
-                .addFloatBlock(heldBones, heldFloats);
-        for (Batch held : HELD.order) {
+    /** {@code held} back into {@code queue}: before a full flush. */
+    private static void restoreHeld(PassQueue heldQueue, PassQueue queue) {
+        for (Batch held : heldQueue.order) {
             if (held.count == 0) {
                 continue;
             }
-            Batch batch = held.texture == null ? queue.batch(held.part) : queue.batch(held.part, held.texture);
+            Batch batch = queue.batch(held.part, held.texture, held.translucent);
             long from = MemoryUtil.memAddress(held.instances);
             for (int i = 0; i < held.count; i++) {
                 int to = batch.reserve();
                 long address = MemoryUtil.memAddress(batch.instances) + to;
                 MemoryUtil.memCopy(from + (long) i * ResidentMesh.INSTANCE_STRIDE, address,
                         ResidentMesh.INSTANCE_STRIDE);
-                rebase(address, base);
             }
         }
-        HELD.reset();
-        heldFloats = 0;
+        heldQueue.reset();
     }
 
     private static void flushGuest(DirectPass pass, PassQueue queue) {
@@ -667,6 +674,10 @@ public final class DirectRenderer {
             }
         }
         try {
+            // TODO: GPU cull under a shaderpack: shadow pass needs the shadow camera's clip volume.
+            stagedCount = 0;
+            STAGED[stagedCount++] = queue;
+            stageInstances(null);
             BoneBuffer.direct()
                     .uploadAndBind();
             MorphBuffer.getInstance()
@@ -681,6 +692,160 @@ public final class DirectRenderer {
         }
     }
 
+    /**
+     * Every non-empty batch of {@link #STAGED} into one ring reservation; guest batches may draw several times from
+     * it. {@code viewProjection} non-null on a culling ring: batch table after the records, culled into the mirror.
+     */
+    private static void stageInstances(@Nullable Matrix4f viewProjection) {
+        int instances = 0;
+        int batches = 0;
+        for (int i = 0; i < stagedCount; i++) {
+            instances += STAGED[i].instances();
+            batches += STAGED[i].batches();
+        }
+        int bytes = instances * ResidentMesh.INSTANCE_STRIDE;
+        InstanceRing ring = InstanceRing.direct();
+        boolean cull = viewProjection != null && ring.cull();
+        if (cull) {
+            bytes += tableBytes(batches);
+        }
+        ring.begin(bytes);
+        for (int i = 0; i < stagedCount; i++) {
+            STAGED[i].stage(ring);
+        }
+        if (cull) {
+            int tableBytes = tableBytes(batches);
+            if (TABLE.capacity() < tableBytes) {
+                MemoryUtil.memFree(TABLE);
+                TABLE = MemoryUtil.memAlloc(Math.max(tableBytes, TABLE.capacity() * 2));
+            }
+            long table = MemoryUtil.memAddress(TABLE);
+            int entry = 0;
+            for (int i = 0; i < stagedCount; i++) {
+                entry = STAGED[i].table(table, entry);
+            }
+            long tableByte = (long) ring.write(table, tableBytes) * ResidentMesh.INSTANCE_STRIDE;
+            for (int i = 0; i < stagedCount; i++) {
+                STAGED[i].commands(tableByte);
+            }
+            ring.commit();
+            InstanceCull.dispatch(ring, (int) tableByte, batches, instances, viewProjection);
+        } else {
+            ring.commit();
+        }
+    }
+
+    /** Whole records: the next flush's records stay stride-aligned. */
+    private static int tableBytes(int batches) {
+        int stride = ResidentMesh.INSTANCE_STRIDE;
+        return (batches * InstanceCull.ENTRY_BYTES + stride - 1) / stride * stride;
+    }
+
+    private static ByteBuffer TABLE = MemoryUtil.memAlloc(64 * InstanceCull.ENTRY_BYTES);
+
+    private static void drawBatch(Batch batch) {
+        InstanceRing ring = InstanceRing.direct();
+        if (ring.cull() && batch.indirect) {
+            batch.part.mesh()
+                    .drawCulled(ring, batch.command);
+        } else if (ring.cull()) {
+            batch.part.mesh()
+                    .drawMirror(ring, batch.first, batch.count);
+        } else {
+            batch.part.mesh()
+                    .draw(ring, batch.first, batch.count);
+        }
+    }
+
+    /** {@code outlines} as vanilla's outline type draws: entity target, no depth test, no blend, team colour. */
+    private static void drawOutlines(DirectProgram program, PassQueue outlines) {
+        //? if <26.1 {
+        net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+        com.mojang.blaze3d.pipeline.RenderTarget target = minecraft.levelRenderer.entityTarget();
+        if (target == null) {
+            outlines.reset();
+            return;
+        }
+        // Flushed inside another pass => its target, not the main one, comes back.
+        int previousFramebuffer = glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        target.bindWrite(false);
+        GlStateManager._disableDepthTest();
+        GlState.disableBlend();
+        program.outline(true);
+        program.sceneTest(false);
+        program.opaquePass(false);
+        try {
+            for (Batch batch : outlines.order) {
+                if (batch.count == 0) {
+                    continue;
+                }
+                DirectMaterial material = batch.part.material();
+                if (material.doubleSided()) {
+                    GlStateManager._disableCull();
+                } else {
+                    GlStateManager._enableCull();
+                }
+                program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
+                program.banded(material.banded());
+                DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                drawBatch(batch);
+            }
+        } finally {
+            program.outline(false);
+            GlStateManager._enableDepthTest();
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer);
+            outlines.reset();
+        }
+        //?} else {
+        /*outlines.reset();
+        *///?}
+    }
+
+    /**
+     * {@code glints} as vanilla's glint types draw: glint texture scrolled by the texture matrix, added
+     * ({@code SRC_COLOR, ONE}), depth tested, no depth write. Divergence: coordinates from mesh position, not UV
+     * (slot and atlas UVs span a sub-rectangle).
+     */
+    private static void drawGlint(PassQueue glints, DirectProgram program, ResourceLocation texture, float scale) {
+        net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+        long scroll = (long) (System.nanoTime() / 1_000_000L * minecraft.options.glintSpeed()
+                .get() * 8.0);
+        GLINT_MATRIX.translation(-(scroll % 110000L) / 110000.0f, (scroll % 30000L) / 30000.0f, 0.0f)
+                .rotateZ((float) (Math.PI / 18.0))
+                .scale(scale);
+        DirectVanilla.bindTexture(UNIT_GLINT, texture);
+        program.glint(GLINT_MATRIX, minecraft.options.glintStrength()
+                .get()
+                .floatValue());
+        program.sceneTest(false);
+        program.opaquePass(false);
+        GlState.enableBlend();
+        GlStateManager._blendFuncSeparate(GL_SRC_COLOR, GL_ONE, GL_ZERO, GL_ONE);
+        GlStateManager._depthMask(false);
+        try {
+            for (Batch batch : glints.order) {
+                if (batch.count == 0) {
+                    continue;
+                }
+                DirectMaterial material = batch.part.material();
+                if (material.doubleSided()) {
+                    GlStateManager._disableCull();
+                } else {
+                    GlStateManager._enableCull();
+                }
+                program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
+                program.banded(material.banded());
+                DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                drawBatch(batch);
+                drawsLastFlush++;
+            }
+        } finally {
+            program.glintOff();
+            DirectVanilla.releaseUnit(UNIT_GLINT);
+            glints.reset();
+        }
+    }
+
     private static void drawPile(PassQueue queue, DirectProgram program, boolean blended, boolean sceneTest) {
         if (blended && sceneTest) {
             SceneDepth.getInstance()
@@ -689,8 +854,7 @@ public final class DirectRenderer {
         program.sceneTest(blended && sceneTest);
         program.opaquePass(HandLayer.active() && !blended);
         for (Batch batch : queue.order) {
-            if (batch.count == 0 || batch.part.material()
-                    .blended() != blended) {
+            if (batch.count == 0 || batch.blended() != blended) {
                 continue;
             }
 
@@ -720,11 +884,7 @@ public final class DirectRenderer {
             program.banded(material.banded());
             DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture != null ? batch.texture : material.texture());
 
-            batch.instances.position(0)
-                    .limit(batch.count * ResidentMesh.INSTANCE_STRIDE);
-            batch.part.mesh()
-                    .draw(batch.instances, batch.count);
-            batch.instances.clear();
+            drawBatch(batch);
 
             drawsLastFlush++;
             instancesLastFlush += batch.count;
@@ -732,17 +892,13 @@ public final class DirectRenderer {
     }
 
     static void freeAll() {
-        for (PassQueue queue : QUEUES.values()) {
-            for (Batch batch : queue.order) {
-                batch.free();
-            }
-            queue.order.clear();
-            queue.batches.clear();
-            queue.slotBatches.clear();
-            queue.palettes.clear();
-            queue.blendPalettes.clear();
+        for (PassQueue queue : SCREEN_QUEUES.values()) {
+            queue.free();
         }
-        QUEUES.clear();
+        SCREEN_QUEUES.clear();
+        for (LevelFrame frame : FRAMES) {
+            frame.free();
+        }
     }
 
     public static int drawsLastFlush() {
@@ -761,13 +917,22 @@ public final class DirectRenderer {
         private final ResidentModel.Part part;
         @Nullable
         private final ResourceLocation texture;
+        /** Blended whatever the material says: {@link DrawLook#translucent()}. */
+        private final boolean translucent;
 
         private ByteBuffer instances;
         private int count;
+        /** Ring index of the records {@link #stage} wrote. */
+        private int first;
+        /** Culling ring: byte offset of this flush's indirect command in the mirror. */
+        private long command;
+        /** {@link InstanceCull#worth}: culled, count from {@link #command}; else copied whole. */
+        private boolean indirect;
 
-        Batch(ResidentModel.Part part, @Nullable ResourceLocation texture) {
+        Batch(ResidentModel.Part part, @Nullable ResourceLocation texture, boolean translucent) {
             this.part = part;
             this.texture = texture;
+            this.translucent = translucent;
             this.instances = MemoryUtil.memAlloc(16 * ResidentMesh.INSTANCE_STRIDE);
         }
 
@@ -793,6 +958,12 @@ public final class DirectRenderer {
         }
 
         @Override
+        public boolean blended() {
+            return translucent || part.material()
+                    .blended();
+        }
+
+        @Override
         public ResourceLocation texture() {
             return texture != null ? texture : part.material()
                     .texture();
@@ -805,11 +976,8 @@ public final class DirectRenderer {
 
         @Override
         public void draw() {
-            instances.position(0)
-                    .limit(count * ResidentMesh.INSTANCE_STRIDE);
             part.mesh()
-                    .drawGuest(instances, count);
-            instances.clear();
+                    .drawGuest(InstanceRing.direct(), first, count);
         }
 
         void free() {
@@ -820,6 +988,7 @@ public final class DirectRenderer {
 
     private static final class PassQueue {
         private final Map<ResidentModel.Part, Batch> batches = new IdentityHashMap<>();
+        private final Map<ResidentModel.Part, Batch> translucentBatches = new IdentityHashMap<>();
         private final Map<SlotKey, Batch> slotBatches = new HashMap<>();
         private final SlotKey probe = new SlotKey();
         private final List<Batch> order = new ArrayList<>();
@@ -828,24 +997,108 @@ public final class DirectRenderer {
 
         private final Map<BlendKey, PaletteSlot> blendPalettes = new HashMap<>();
 
-        Batch batch(ResidentModel.Part part) {
-            Batch batch = batches.get(part);
+        /** {@link DrawLook#glint()} copies, drawn after this queue's own records; null until first glint. */
+        @Nullable
+        private PassQueue entityGlints;
+        @Nullable
+        private PassQueue itemGlints;
+
+        PassQueue glints(boolean item) {
+            if (item) {
+                return itemGlints == null ? itemGlints = new PassQueue() : itemGlints;
+            }
+            return entityGlints == null ? entityGlints = new PassQueue() : entityGlints;
+        }
+
+        void resetGlints() {
+            if (entityGlints != null) {
+                entityGlints.reset();
+            }
+            if (itemGlints != null) {
+                itemGlints.reset();
+            }
+        }
+
+        boolean isEmptyWithGlints() {
+            return isEmpty() && (entityGlints == null || entityGlints.isEmpty())
+                    && (itemGlints == null || itemGlints.isEmpty());
+        }
+
+        /** {@code texture} null => the material's own. */
+        Batch batch(ResidentModel.Part part, @Nullable ResourceLocation texture, boolean translucent) {
+            if (texture == null) {
+                Map<ResidentModel.Part, Batch> byPart = translucent ? translucentBatches : batches;
+                Batch batch = byPart.get(part);
+                if (batch == null) {
+                    batch = new Batch(part, null, translucent);
+                    byPart.put(part, batch);
+                    order.add(batch);
+                }
+                return batch;
+            }
+            Batch batch = slotBatches.get(probe.set(part, texture, translucent));
             if (batch == null) {
-                batch = new Batch(part, null);
-                batches.put(part, batch);
+                batch = new Batch(part, texture, translucent);
+                slotBatches.put(new SlotKey().set(part, texture, translucent), batch);
                 order.add(batch);
             }
             return batch;
         }
 
-        Batch batch(ResidentModel.Part part, ResourceLocation texture) {
-            Batch batch = slotBatches.get(probe.set(part, texture));
-            if (batch == null) {
-                batch = new Batch(part, texture);
-                slotBatches.put(new SlotKey().set(part, texture), batch);
-                order.add(batch);
+        int instances() {
+            int instances = 0;
+            for (Batch batch : order) {
+                instances += batch.count;
             }
-            return batch;
+            return instances;
+        }
+
+        void stage(InstanceRing ring) {
+            for (Batch batch : order) {
+                if (batch.count > 0) {
+                    batch.first = ring.write(MemoryUtil.memAddress(batch.instances),
+                            batch.count * ResidentMesh.INSTANCE_STRIDE);
+                }
+            }
+        }
+
+        int batches() {
+            int batches = 0;
+            for (Batch batch : order) {
+                if (batch.count > 0) {
+                    batches++;
+                }
+            }
+            return batches;
+        }
+
+        /** Table entries of the staged batches from {@code entry}; returns the next entry. */
+        int table(long table, int entry) {
+            for (Batch batch : order) {
+                if (batch.count == 0) {
+                    continue;
+                }
+                long at = table + (long) entry * InstanceCull.ENTRY_BYTES;
+                int indexCount = batch.part.mesh()
+                        .indexCount();
+                batch.indirect = InstanceCull.worth(batch.count, indexCount, batch.part.boxes());
+                MemoryUtil.memPutInt(at, batch.first);
+                MemoryUtil.memPutInt(at + 4, batch.count);
+                MemoryUtil.memPutInt(at + 8, batch.part.firstBox());
+                MemoryUtil.memPutInt(at + 12, batch.indirect ? batch.part.boxes() : 0);
+                MemoryUtil.memPutInt(at + 16, indexCount);
+                batch.command = entry++;
+            }
+            return entry;
+        }
+
+        /** Entry indices from {@link #table} -> byte offsets once the table is placed at {@code tableByte}. */
+        void commands(long tableByte) {
+            for (Batch batch : order) {
+                if (batch.count > 0) {
+                    batch.command = tableByte + batch.command * InstanceCull.ENTRY_BYTES;
+                }
+            }
         }
 
         boolean isEmpty() {
@@ -863,6 +1116,46 @@ public final class DirectRenderer {
             }
             palettes.clear();
             blendPalettes.clear();
+        }
+
+        /** Batches dropped with their buffers: their parts' meshes are gone. */
+        void free() {
+            for (Batch batch : order) {
+                batch.free();
+            }
+            order.clear();
+            batches.clear();
+            translucentBatches.clear();
+            slotBatches.clear();
+            palettes.clear();
+            blendPalettes.clear();
+            if (entityGlints != null) {
+                entityGlints.free();
+            }
+            if (itemGlints != null) {
+                itemGlints.free();
+            }
+        }
+    }
+
+    /** One open level's LEVEL / SHADOW queues and their side queues. */
+    private static final class LevelFrame {
+        private final PassQueue level = new PassQueue();
+        private final PassQueue shadow = new PassQueue();
+        /** {@link DrawLook#outline()} copies: vanilla's entity outline target, inside the LEVEL flush. */
+        private final PassQueue outlineCopies = new PassQueue();
+        /** Blended records {@link #flushOpaque} held back to the next full LEVEL flush. */
+        private final PassQueue held = new PassQueue();
+        /** false => outline copies dropped at submit. */
+        private boolean outlines = true;
+        /** Depth before translucent terrain taken: {@link #held} tests against it, not against water's. */
+        private boolean sceneDepthTaken;
+
+        void free() {
+            level.free();
+            shadow.free();
+            outlineCopies.free();
+            held.free();
         }
     }
 
@@ -886,21 +1179,24 @@ public final class DirectRenderer {
     private static final class SlotKey {
         private ResidentModel.Part part;
         private ResourceLocation texture;
+        private boolean translucent;
 
-        SlotKey set(ResidentModel.Part part, ResourceLocation texture) {
+        SlotKey set(ResidentModel.Part part, ResourceLocation texture, boolean translucent) {
             this.part = part;
             this.texture = texture;
+            this.translucent = translucent;
             return this;
         }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof SlotKey key && key.part == part && key.texture.equals(texture);
+            return other instanceof SlotKey key && key.part == part && key.translucent == translucent
+                    && key.texture.equals(texture);
         }
 
         @Override
         public int hashCode() {
-            return System.identityHashCode(part) * 31 + texture.hashCode();
+            return (System.identityHashCode(part) * 31 + texture.hashCode()) * 2 + (translucent ? 1 : 0);
         }
     }
 }

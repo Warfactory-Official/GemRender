@@ -47,15 +47,15 @@ public final class VolumeAtlas {
         return INSTANCE;
     }
 
-    private static int tileX(int tile) {
+    static int tileX(int tile) {
         return tile % TILES_PER_AXIS;
     }
 
-    private static int tileY(int tile) {
+    static int tileY(int tile) {
         return (tile / TILES_PER_AXIS) % TILES_PER_AXIS;
     }
 
-    private static int tileZ(int tile) {
+    static int tileZ(int tile) {
         return tile / (TILES_PER_AXIS * TILES_PER_AXIS);
     }
 
@@ -99,6 +99,7 @@ public final class VolumeAtlas {
     }
 
     public void flushPending() {
+        VolumeCompute.probe();
         VolumeField field;
         while ((field = queued.poll()) != null) {
             field.uploadPending();
@@ -121,6 +122,15 @@ public final class VolumeAtlas {
         } finally {
             TextureUnits.restore(previousUnit);
         }
+    }
+
+    /** {@link VolumeCompute#build} into {@code tile}. */
+    void build(int tile, float[] boxes, int count) {
+        if (tile < 0) {
+            return;
+        }
+        ensureCreated();
+        VolumeCompute.build(textureId, tile, boxes, count);
     }
 
     public void bind() {
@@ -146,6 +156,7 @@ public final class VolumeAtlas {
                 glDeleteTextures(textureId);
                 textureId = 0;
             }
+            VolumeCompute.delete();
             used.clear();
         }
     }

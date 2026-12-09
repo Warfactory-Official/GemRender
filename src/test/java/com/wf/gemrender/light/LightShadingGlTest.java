@@ -135,7 +135,7 @@ class LightShadingGlTest {
 	/** UBO + section grid for {@code lights} (indices = list order); returns the UBO bytes. */
 	private static ByteBuffer frame(List<LightFrame.Light> lights, Lights.IrView irView, float night) {
 		int[] cam = camSection();
-		LightGrid grid = new LightGrid();
+		LightGrid grid = new LightGrid(false);
 		grid.begin();
 		ByteBuffer ubo = MemoryUtil.memCalloc(LightFrame.UBO_BYTES);
 		ubo.putFloat((float) (EYE.x - cam[0] * 16.0)).putFloat((float) (EYE.y - cam[1] * 16.0))
@@ -145,7 +145,8 @@ class LightShadingGlTest {
 		ubo.position(LightFrame.HEADER_BYTES);
 		for (int i = 0; i < lights.size(); i++) {
 			lights.get(i).write(ubo);
-			grid.add(i, lights.get(i), cam[0], cam[1], cam[2], EYE.x, EYE.y, EYE.z);
+			grid.add(i, lights.get(i), cam[0], cam[1], cam[2], (float) (EYE.x - cam[0] * 16.0),
+					(float) (EYE.y - cam[1] * 16.0), (float) (EYE.z - cam[2] * 16.0));
 		}
 		ubo.position(LightFrame.UBO_BYTES).flip();
 		grid.upload();

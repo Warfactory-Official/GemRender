@@ -167,6 +167,13 @@ public final class DirectVanilla {
 	}
 *///?}
 
+    /** A unit {@link #bindTexture} used outside the three {@link #unbindTextures} releases. */
+    static void releaseUnit(int unit) {
+        //? if >=26.1 {
+        /*GL33C.glBindSampler(unit, 0);
+         *///?}
+    }
+
     static void bindId(int unit, int id) {
         GlStateManager._activeTexture(GL_TEXTURE0 + unit);
         GlStateManager._bindTexture(id);

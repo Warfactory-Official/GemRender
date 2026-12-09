@@ -4,7 +4,8 @@ layout(location = 1) in vec3 _gr_normal;
 layout(location = 2) in vec2 _gr_uv;
 layout(location = 3) in vec4 _gr_weights;
 layout(location = 4) in vec2 _gr_joints;
-layout(location = 5) in float _gr_morphSet;
+// (morph set, RGBA8 vertex colour)
+layout(location = 5) in uvec2 _gr_extra;
 layout(location = 6) in mat4 _gr_pose;
 layout(location = 10) in uint _gr_boneBase;
 layout(location = 11) in uint _gr_morphBase;
@@ -21,6 +22,11 @@ vec4 _gr_gUv;
 vec4 _gr_gMidUv;
 ivec4 _gr_gOverlay;
 vec4 _gr_gLight;
+vec4 _gr_gColor;
+
+vec4 _gr_unpackRgba8(uint c) {
+    return vec4(uvec4(c, c >> 8u, c >> 16u, c >> 24u) & 0xFFu) / 255.0;
+}
 
 vec3 _gr_octDecode(vec2 e) {
     vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
@@ -33,7 +39,7 @@ vec3 _gr_octDecode(vec2 e) {
 void _gr_guestVertex() {
     vec3 position = _gr_position;
     vec3 normal = _gr_normal;
-    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_morphSet), uint(gl_VertexID), position, normal);
+    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_extra.x), uint(gl_VertexID), position, normal);
 
     mat4 skin = gemrender_skinMatrix(_gr_boneBase, _gr_joints, _gr_weights);
     mat3 linear = mat3(_gr_pose) * mat3(skin);
@@ -44,6 +50,7 @@ void _gr_guestVertex() {
     _gr_gPosition = _gr_pose * (skin * vec4(position, 1.0));
     _gr_gNormal = vec4(normalize(linear * normal), 0.0);
     _gr_gTangent = vec4(normalize(linear * tangent), mirrored ? -1.0 : 1.0);
+    _gr_gColor = _gr_color * _gr_unpackRgba8(_gr_extra.y);
     _gr_gUv = vec4(_gr_uv + _gr_overlayUv.zw, 0.0, 1.0);
     _gr_gMidUv = vec4(_gr_extras.zw + _gr_overlayUv.zw, 0.0, 1.0);
     _gr_gOverlay = ivec4(ivec2(_gr_overlayUv.xy * 16.0), 0, 0);

@@ -11,8 +11,8 @@ import com.wf.gemrender.direct.ItemAppearance;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
 import com.wf.gemrender.gltf.GltfAnimation;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.wf.gemrender.direct.GemRenderArmorModel;
+import com.wf.gemrender.direct.ArmorAppearance;
+import com.wf.gemrender.direct.ArmorAppearances;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -20,7 +20,6 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -76,8 +75,6 @@ public final class DirectSpike {
 	private static final boolean DECORATE = Boolean.getBoolean("gemrender.directdecorate");
 
 	private static final boolean ARMOR = Boolean.getBoolean("gemrender.directarmor");
-
-	private static final int ARMOR_RENDERS = 3;
 
 	private static final boolean HAND = Boolean.getBoolean("gemrender.directhand");
 
@@ -177,7 +174,7 @@ public final class DirectSpike {
 
 	private static GemRenderItemRenderer renderer;
 
-	private static GemRenderArmorModel armor;
+	private static final ArmorAppearance ARMOR_APPEARANCE = (entity, stack, slot) -> model();
 
 	private static int guiDraws;
 	private static int guiPalettes;
@@ -284,13 +281,6 @@ public final class DirectSpike {
 		return renderer;
 	}
 
-	private static GemRenderArmorModel armor() {
-		if (armor == null) {
-			armor = new GemRenderArmorModel((entity, stack, slot) -> model());
-		}
-		return armor;
-	}
-
 	private static void draw(ItemStack stack, ItemDisplayContext context, PoseStack pose,
 			@Nullable MultiBufferSource buffers, int light) {
 		pose.pushPose();
@@ -323,29 +313,20 @@ public final class DirectSpike {
 			return;
 		}
 
-		GemRenderArmorModel model = armor().prepare(player, new ItemStack(Items.STONE),
-				EquipmentSlot.CHEST);
-
 		pose.pushPose();
 		pose.scale(-1.0f, -1.0f, 1.0f);
 		//? if >=26.1 {
-		
-		/*for (int i = 0; i < ARMOR_RENDERS; i++) {
-			model.gemrender$submitArmour(pose, null, light, OverlayTexture.NO_OVERLAY);
+		/*ArmorAppearances.submit26(ARMOR_APPEARANCE, new ItemStack(Items.IRON_CHESTPLATE), pose, null, light,
+				OverlayTexture.NO_OVERLAY);
+*///?} else {
+		if (Minecraft.getInstance()
+				.getEntityRenderDispatcher()
+				.getRenderer(player) instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?> renderer
+				&& renderer.getModel() instanceof net.minecraft.client.model.HumanoidModel<?> parent) {
+			ArmorAppearances.draw(player, parent, new ItemStack(Items.STONE), EquipmentSlot.CHEST, ARMOR_APPEARANCE,
+					pose, light, OverlayTexture.NO_OVERLAY);
 		}
-*///?} else if >=1.21 {
-		VertexConsumer buffer = buffers
-				.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-		for (int i = 0; i < ARMOR_RENDERS; i++) {
-			model.renderToBuffer(pose, buffer, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
-		}
-		//?} else {
-		/*VertexConsumer buffer = buffers
-				.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-		for (int i = 0; i < ARMOR_RENDERS; i++) {
-			model.renderToBuffer(pose, buffer, light, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f);
-		}
-*///?}
+		//?}
 		pose.popPose();
 	}
 
@@ -620,7 +601,7 @@ public final class DirectSpike {
 		return " directCopies=" + COUNT + (SPREAD ? " directSpread=1" : "")
 				+ (FLUSH_PER_COPY ? " directFlushPerCopy=1" : "")
 				+ (DECORATE ? " directDecorate=1" : "")
-				+ (ARMOR ? " directArmor=" + ARMOR_RENDERS : "")
+				+ (ARMOR ? " directArmor=1" : "")
 				+ (HAND ? " directHand=1" : "")
 				+ (TOTEM ? " directTotem=1" : "")
 				+ (INTERLEAVE ? " directInterleave=1" : "")

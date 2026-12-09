@@ -22,6 +22,9 @@ public interface DirectGuest {
     interface Batch {
         DirectMaterial material();
 
+        /** Blended pile: the material's mode or a translucent submit. */
+        boolean blended();
+
         ResourceLocation texture();
 
         int instances();

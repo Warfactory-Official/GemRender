@@ -1,0 +1,84 @@
+#version 430
+
+// One invocation per section of a box (absolute section coords); writes cell section & (GRID - 1).
+// Mirrors LightGrid.add test for test, `precise` against contraction; only GLSL sqrt (not correctly rounded) differs.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// = lights.glsl GemRenderLights; LightGridCompute checks the block size against LightFrame.UBO_BYTES.
+layout(std140) uniform GemRenderLights {
+    vec4 _grl_cameraFrac;
+    ivec4 _grl_cameraSection;
+    vec4 _grl_night;
+    ivec4 _grl_far[2];
+    vec4 _grl_lights[64 * 5];
+};
+
+layout(rg32ui) uniform writeonly uimage3D _gr_grid;
+
+uniform ivec3 _gr_boxMin;
+uniform ivec3 _gr_boxSize;
+// Previous frame's box: zeros, before this frame's box.
+uniform bool _gr_clear;
+
+// (float) 8 * (float) sqrt(3) as LightGrid.CELL_RADIUS.
+const float CELL_RADIUS = 13.856406211853027;
+const float SQRT_HALF = 0.70710677;
+// LightGrid.PAD.
+const float PAD = 0.015625;
+
+void main() {
+    ivec3 local = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(local, _gr_boxSize))) {
+        return;
+    }
+    ivec3 section = _gr_boxMin + local;
+    uvec2 mask = uvec2(0u);
+    if (!_gr_clear) {
+        ivec3 rel = (section - _grl_cameraSection.xyz) * 16;
+        precise vec3 corner = vec3(rel) - _grl_cameraFrac.xyz;
+        precise vec3 centre = vec3(rel + 8) - _grl_cameraFrac.xyz;
+        int count = _grl_cameraSection.w;
+        for (int i = 0; i < count; i++) {
+            vec4 position = _grl_lights[i * 5];
+            vec4 axis = _grl_lights[i * 5 + 2];
+            float sinOuter = _grl_lights[i * 5 + 4].w;
+            float range = position.w;
+            bool spot = axis.w > -1.5;
+
+            float offset = 0.0;
+            float boundR = range;
+            if (spot) {
+                if (axis.w < SQRT_HALF) {
+                    offset = range * axis.w;
+                    boundR = range * sinOuter;
+                } else {
+                    offset = range / (2.0 * axis.w);
+                    boundR = offset;
+                }
+            }
+            precise vec3 bound = position.xyz + axis.xyz * offset;
+            precise vec3 high = bound + boundR + PAD;
+            precise vec3 low = bound - boundR - PAD;
+            precise vec3 far = corner + 16.0;
+            if (any(greaterThan(corner, high)) || any(lessThanEqual(far, low))) {
+                continue;
+            }
+
+            precise vec3 v = centre - position.xyz;
+            precise float d2 = v.x * v.x + v.y * v.y + v.z * v.z;
+            precise float reach = range + CELL_RADIUS;
+            if (d2 >= reach * reach) {
+                continue;
+            }
+            if (spot) {
+                precise float axial = v.x * axis.x + v.y * axis.y + v.z * axis.z;
+                precise float closest = axis.w * sqrt(max(0.0, d2 - axial * axial)) - axial * sinOuter;
+                if (!(closest <= CELL_RADIUS && axial <= reach && axial >= -CELL_RADIUS)) {
+                    continue;
+                }
+            }
+            mask[i >> 5] |= 1u << uint(i & 31);
+        }
+    }
+    imageStore(_gr_grid, section & (imageSize(_gr_grid) - 1), uvec4(mask, 0u, 0u));
+}

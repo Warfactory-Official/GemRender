@@ -6,6 +6,8 @@ import com.wf.gemrender.fabric.DirectHooks;
 import com.wf.gemrender.fabric.IrisHooks;
 import com.wf.gemrender.fabric.LevelStageHooks;
 import com.wf.gemrender.fabric.LightHooks;
+import com.wf.gemrender.particle.DecalRing;
+import com.wf.gemrender.particle.ParticleRegion;
 import com.wf.gemrender.ui.UiEvents;
 import dev.engine_room.flywheel.api.event.EndClientResourceReloadCallback;
 import net.fabricmc.api.ClientModInitializer;
@@ -31,6 +33,15 @@ public final class GemRenderFabric implements ClientModInitializer {
         IrisHooks.init();
         LightHooks.init();
         UiEvents.init();
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            ParticleRegion.tickAll();
+            DecalRing.tickAll();
+        });
+        EndClientResourceReloadCallback.EVENT.register((minecraft, resources, first, error) -> {
+            if (error.isEmpty()) {
+                ParticleRegion.reloadAll();
+            }
+        });
         ClientTickEvents.END_CLIENT_TICK.register(client -> ShaderPackNotice.tick(client,
                 FabricLoader.getInstance().isModLoaded("colorwheel") || FabricLoader.getInstance().isModLoaded("irisflw")));
         attachHarness();

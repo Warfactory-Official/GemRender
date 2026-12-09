@@ -1,5 +1,6 @@
 package com.wf.gemrender.particle;
 
+import org.jetbrains.annotations.ApiStatus;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.render.TextureUnits;
@@ -62,6 +63,8 @@ public final class ParticleBuffer {
     private long uploadBytes;
 
     private BooleanSupplier hidden = () -> false;
+
+    private boolean boundHidden;
 
     private int hiddenBufferId;
 
@@ -344,12 +347,25 @@ public final class ParticleBuffer {
         hidden = when;
     }
 
+    /** Last {@link #bind} hid everything. */
+    @ApiStatus.Internal
+    public boolean boundHidden() {
+        return boundHidden;
+    }
+
     public void bind() {
+        bind(hidden.getAsBoolean());
+    }
+
+    /** {@link #bind} with {@code hide} instead of {@link #hideWhen}'s answer. */
+    @ApiStatus.Internal
+    public void bind(boolean hide) {
+        boundHidden = hide;
         if (textureId == 0) {
             return;
         }
 
-        int texture = hidden.getAsBoolean() ? hiddenTexture() : textureId;
+        int texture = hide ? hiddenTexture() : textureId;
         int previousUnit = TextureUnits.activate(TEXTURE_UNIT);
         try {
             glBindTexture(GL_TEXTURE_BUFFER, texture);

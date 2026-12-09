@@ -15,6 +15,8 @@ import static org.lwjgl.opengl.GL20C.glEnableVertexAttribArray;
 import static org.lwjgl.opengl.GL20C.glVertexAttribPointer;
 import static org.lwjgl.opengl.GL30C.*;
 import static org.lwjgl.opengl.GL31C.glDrawElementsInstanced;
+import static org.lwjgl.opengl.GL40C.glDrawElementsIndirect;
+import static org.lwjgl.opengl.GL42C.glDrawElementsInstancedBaseInstance;
 import static org.lwjgl.opengl.GL33C.*;
 import static org.lwjgl.opengl.GL33C.GL_FLOAT;
 import static org.lwjgl.opengl.GL33C.GL_TRIANGLES;
@@ -24,28 +26,27 @@ import static org.lwjgl.opengl.GL33C.GL_UNSIGNED_INT;
 final class ResidentMesh {
 
     static final int INSTANCE_STRIDE = 116;
-    private static final int VERTEX_STRIDE = 48;
+    private static final int VERTEX_STRIDE = 52;
     private static final int EXTRAS_LOCATION = 15;
     private final MeshGeometry geometry;
     private final int vao;
     private final int vertexBuffer;
     private final int indexBuffer;
-    private final int instanceBuffer;
 
     private final int indexCount;
 
-    private int instanceCapacity;
+    /** {@link InstanceRing#generation} the VAO's instance attributes point at; 0 = none. */
+    private int vaoRing;
 
     private int guestVao;
+    private int guestRing;
     private int extrasBuffer;
 
-    private ResidentMesh(MeshGeometry geometry, int vao, int vertexBuffer, int indexBuffer, int instanceBuffer,
-                         int indexCount) {
+    private ResidentMesh(MeshGeometry geometry, int vao, int vertexBuffer, int indexBuffer, int indexCount) {
         this.geometry = geometry;
         this.vao = vao;
         this.vertexBuffer = vertexBuffer;
         this.indexBuffer = indexBuffer;
-        this.instanceBuffer = instanceBuffer;
         this.indexCount = indexCount;
     }
 
@@ -79,7 +80,12 @@ final class ResidentMesh {
                 vertices.putFloat(base + 36, (packed & 0xFFFF) / 256.0f);
                 vertices.putFloat(base + 40, ((packed >>> 16) & 0xFFFF) / 256.0f);
 
-                vertices.putFloat(base + 44, geometry.morphSet(v));
+                vertices.putInt(base + 44, geometry.morphSet(v));
+                int argb = geometry.color(v);
+                vertices.put(base + 48, (byte) (argb >> 16));
+                vertices.put(base + 49, (byte) (argb >> 8));
+                vertices.put(base + 50, (byte) argb);
+                vertices.put(base + 51, (byte) (argb >>> 24));
             }
 
             for (int i = 0; i < indexCount; i++) {
@@ -91,55 +97,59 @@ final class ResidentMesh {
             glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
 
             int indexBuffer = glGenBuffers();
-            int instanceBuffer = glGenBuffers();
 
             int vao = glGenVertexArrays();
             glBindVertexArray(vao);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices, GL_STATIC_DRAW);
-            layout(vertexBuffer, instanceBuffer, true);
+            vertexLayout(vertexBuffer);
 
             glBindVertexArray(0);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-            return new ResidentMesh(geometry, vao, vertexBuffer, indexBuffer, instanceBuffer, indexCount);
+            return new ResidentMesh(geometry, vao, vertexBuffer, indexBuffer, indexCount);
         } finally {
             MemoryUtil.memFree(vertices);
             MemoryUtil.memFree(indices);
         }
     }
 
-    /** VAO bound, its element buffer attached. {@code paint} false: location 15 left to the caller. */
-    private static void layout(int vertexBuffer, int instanceBuffer, boolean paint) {
+    /** VAO bound, its element buffer attached. */
+    private static void vertexLayout(int vertexBuffer) {
         glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
         attribute(0, 3, GL_FLOAT, false, VERTEX_STRIDE, 0);
         attribute(1, 3, GL_FLOAT, false, VERTEX_STRIDE, 12);
         attribute(2, 2, GL_FLOAT, false, VERTEX_STRIDE, 24);
         attribute(3, 4, GL_UNSIGNED_BYTE, true, VERTEX_STRIDE, 32);
         attribute(4, 2, GL_FLOAT, false, VERTEX_STRIDE, 36);
-        attribute(5, 1, GL_FLOAT, false, VERTEX_STRIDE, 44);
+        // (morph set, RGBA8 colour)
+        glEnableVertexAttribArray(5);
+        glVertexAttribIPointer(5, 2, GL_UNSIGNED_INT, VERTEX_STRIDE, 44);
+    }
 
-        glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
-
+    /** VAO bound; records from byte {@code base} of {@code buffer}. {@code paint} false: location 15 left alone. */
+    private static void instanceLayout(int buffer, long base, boolean paint) {
+        glBindBuffer(GL_ARRAY_BUFFER, buffer);
         for (int column = 0; column < 4; column++) {
-            attribute(6 + column, 4, GL_FLOAT, false, INSTANCE_STRIDE, column * 16);
+            attribute(6 + column, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + column * 16);
             perInstance(6 + column);
         }
-        integerAttribute(10, 1, INSTANCE_STRIDE, 64);
+        integerAttribute(10, 1, INSTANCE_STRIDE, base + 64);
         perInstance(10);
-        integerAttribute(11, 1, INSTANCE_STRIDE, 68);
+        integerAttribute(11, 1, INSTANCE_STRIDE, base + 68);
         perInstance(11);
-        attribute(12, 2, GL_FLOAT, false, INSTANCE_STRIDE, 72);
+        attribute(12, 2, GL_FLOAT, false, INSTANCE_STRIDE, base + 72);
         perInstance(12);
-        attribute(13, 4, GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, 80);
+        attribute(13, 4, GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, base + 80);
         perInstance(13);
         // 14 = (overlay, uvOffset), 15 = paint: 16 attributes is the GL minimum.
-        attribute(14, 4, GL_FLOAT, false, INSTANCE_STRIDE, 84);
+        attribute(14, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + 84);
         perInstance(14);
         if (paint) {
-            attribute(15, 4, GL_FLOAT, false, INSTANCE_STRIDE, 100);
+            attribute(15, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + 100);
             perInstance(15);
         }
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
     /**
@@ -154,44 +164,74 @@ final class ResidentMesh {
         }
     }
 
-    private static void attribute(int index, int size, int type, boolean normalized, int stride, int offset) {
+    private static void attribute(int index, int size, int type, boolean normalized, int stride, long offset) {
         glEnableVertexAttribArray(index);
         glVertexAttribPointer(index, size, type, normalized, stride, offset);
     }
 
-    private static void integerAttribute(int index, int size, int stride, int offset) {
+    private static void integerAttribute(int index, int size, int stride, long offset) {
         glEnableVertexAttribArray(index);
         glVertexAttribIPointer(index, size, GL_UNSIGNED_INT, stride, offset);
     }
 
-    void draw(ByteBuffer instanceData, int count) {
-        drawWith(vao, instanceData, count);
+    /** {@code count} records from instance {@code first} of {@code ring}, written and committed. */
+    void draw(InstanceRing ring, int first, int count) {
+        vaoRing = drawWith(ring, vao, vaoRing, true, first, count);
+    }
+
+    /**
+     * Culled {@link InstanceRing}: records from its mirror, count from the indirect command at byte {@code command}
+     * of the bound {@code GL_DRAW_INDIRECT_BUFFER} (the mirror).
+     */
+    void drawCulled(InstanceRing ring, long command) {
+        glBindVertexArray(vao);
+        if (vaoRing != ring.generation()) {
+            instanceLayout(ring.mirror(), 0L, true);
+            vaoRing = ring.generation();
+        }
+        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, command);
+        glBindVertexArray(0);
+    }
+
+    /** Culling ring, batch below {@link InstanceCull#worth}: its records copied whole to the mirror. */
+    void drawMirror(InstanceRing ring, int first, int count) {
+        glBindVertexArray(vao);
+        if (vaoRing != ring.generation()) {
+            instanceLayout(ring.mirror(), 0L, true);
+            vaoRing = ring.generation();
+        }
+        glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
+        glBindVertexArray(0);
+    }
+
+    int indexCount() {
+        return indexCount;
     }
 
     /** Location 15 = {@link #extras} instead of paint. Built on first use. */
-    void drawGuest(ByteBuffer instanceData, int count) {
+    void drawGuest(InstanceRing ring, int first, int count) {
         if (guestVao == 0) {
             createGuest();
         }
-        drawWith(guestVao, instanceData, count);
+        guestRing = drawWith(ring, guestVao, guestRing, false, first, count);
     }
 
-    private void drawWith(int array, ByteBuffer instanceData, int count) {
+    /** Returns the ring generation {@code array} now points at. */
+    private int drawWith(InstanceRing ring, int array, int pointed, boolean paint, int first, int count) {
         glBindVertexArray(array);
-        glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
-
-        int needed = count * INSTANCE_STRIDE;
-        if (needed > instanceCapacity) {
-            instanceCapacity = Integer.highestOneBit(Math.max(needed - 1, 1)) * 2;
+        if (ring.baseInstance()) {
+            if (pointed != ring.generation()) {
+                instanceLayout(ring.buffer(), 0L, paint);
+                pointed = ring.generation();
+            }
+            glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
+        } else {
+            instanceLayout(ring.buffer(), (long) first * INSTANCE_STRIDE, paint);
+            pointed = 0;
+            glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count);
         }
-
-        glBufferData(GL_ARRAY_BUFFER, instanceCapacity, GL_STREAM_DRAW);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, instanceData);
-
-        glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count);
-
         glBindVertexArray(0);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        return pointed;
     }
 
     private void createGuest() {
@@ -207,7 +247,7 @@ final class ResidentMesh {
         guestVao = glGenVertexArrays();
         glBindVertexArray(guestVao);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-        layout(vertexBuffer, instanceBuffer, false);
+        vertexLayout(vertexBuffer);
         glBindBuffer(GL_ARRAY_BUFFER, extrasBuffer);
         attribute(EXTRAS_LOCATION, 4, GL_FLOAT, false, 16, 0);
         glBindVertexArray(0);
@@ -315,7 +355,6 @@ final class ResidentMesh {
         glDeleteVertexArrays(vao);
         glDeleteBuffers(vertexBuffer);
         glDeleteBuffers(indexBuffer);
-        glDeleteBuffers(instanceBuffer);
         if (guestVao != 0) {
             glDeleteVertexArrays(guestVao);
             glDeleteBuffers(extrasBuffer);

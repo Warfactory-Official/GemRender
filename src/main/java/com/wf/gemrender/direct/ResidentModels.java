@@ -59,8 +59,4 @@ final class ResidentModels {
         GemRender.LOGGER.info("Direct path: freed {} resident model(s)", RESIDENT.size());
         RESIDENT.clear();
     }
-
-    static int residentCount() {
-        return RESIDENT.size();
-    }
 }
