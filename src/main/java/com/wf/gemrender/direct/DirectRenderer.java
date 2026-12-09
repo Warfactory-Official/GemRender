@@ -18,6 +18,8 @@ import com.wf.gemrender.texture.VariantUv;
 import com.wf.gemrender.render.PassState;
 import com.wf.gemrender.render.Vanilla;
 import com.wf.gemrender.volume.SceneDepth;
+import com.wf.gemrender.mixin.texture.TextureAtlasAccessor;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -44,9 +46,16 @@ public final class DirectRenderer {
 
     private static final ResourceLocation GLINT_ENTITY = Ids.vanilla("textures/misc/enchanted_glint_entity.png");
     private static final ResourceLocation GLINT_ITEM = Ids.vanilla("textures/misc/enchanted_glint_item.png");
-    /** Glint coordinate = mesh position (x + z, y), mesh units; vanilla's UV density times its texture scale (0.16 / 8). */
-    private static final float GLINT_ENTITY_SCALE = 0.16f * 0.25f;
-    private static final float GLINT_ITEM_SCALE = 8.0f / 64.0f;
+    /**
+     * Glint coordinate = mesh position (x + z, y), blocks => vanilla UV density * its texture scale. Entity: armour texture
+     * 64x32, 16 px/block => (0.25, 0.5) * 0.16. Item: 16 px/block on the item atlas ({@link #itemGlintMatrix}) * 8.
+     */
+    private static final float GLINT_ENTITY_X = 0.16f * 16.0f / 64.0f, GLINT_ENTITY_Y = 0.16f * 16.0f / 32.0f;
+    //? if >=26.1 {
+    /*private static final ResourceLocation ITEM_ATLAS = net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_ITEMS;
+    *///?} else {
+    private static final ResourceLocation ITEM_ATLAS = net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS;
+    //?}
 
     private static final float QUANTUM_SECONDS = 1.0f / 128.0f;
     /** Packed light no level produces => {@link TextureSlots#emissive}. */
@@ -67,6 +76,7 @@ public final class DirectRenderer {
     private static int stagedCount;
 
     private static final Matrix4f GLINT_MATRIX = new Matrix4f();
+    private static final Matrix4f GUEST_VIEW_PROJECTION = new Matrix4f();
 
     private static final PassState PASS_STATE = new PassState();
 
@@ -288,13 +298,14 @@ public final class DirectRenderer {
             Batch batch;
             int partLight = light;
             if (part.slot() == null) {
-                batch = queue.batch(part, null, translucent);
+                batch = queue.batch(part, null, null, translucent);
             } else {
-                ResourceLocation texture = slots.texture(part.slot());
+                TextureAtlasSprite sprite = slots.sprite(part.slot());
+                ResourceLocation texture = sprite != null ? sprite.atlasLocation() : slots.texture(part.slot());
                 if (texture == null) {
                     continue;
                 }
-                batch = queue.batch(part, texture, translucent);
+                batch = queue.batch(part, texture, sprite, translucent);
                 partLight = slots.emissive(part.slot()) ? EMISSIVE : slots.emissionMask(part.slot()) ? light | MASKED : light;
             }
             write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase);
@@ -494,11 +505,13 @@ public final class DirectRenderer {
         }
 
         if (pass != DirectPass.GUI && guest != null && guest.active()) {
-            // TODO: outlines and glint under a shaderpack (Iris owns the entity outline target; no glint program).
-            outlineCopies.reset();
-            queue.resetGlints();
-            flushGuest(pass, queue);
-            return;
+            flushGuest(pass, queue, entityGlints, itemGlints);
+            if (!outlines) {
+                return;
+            }
+            // Outline target is vanilla's under a pack too => outline copies take the direct program below.
+            entityGlints = null;
+            itemGlints = null;
         }
 
         DirectProgram program = DirectProgram.getInstance();
@@ -575,10 +588,10 @@ public final class DirectRenderer {
             drawPile(queue, program, false, false);
             drawPile(queue, program, true, behindWater);
             if (entityGlints != null) {
-                drawGlint(entityGlints, program, GLINT_ENTITY, GLINT_ENTITY_SCALE);
+                drawGlint(entityGlints, program, GLINT_ENTITY, glintMatrix(GLINT_ENTITY_X, GLINT_ENTITY_Y));
             }
             if (itemGlints != null) {
-                drawGlint(itemGlints, program, GLINT_ITEM, GLINT_ITEM_SCALE);
+                drawGlint(itemGlints, program, GLINT_ITEM, itemGlintMatrix());
             }
             palettesLastFlush = queue.palettes.size() + queue.blendPalettes.size();
         } finally {
@@ -627,7 +640,7 @@ public final class DirectRenderer {
             if (batch.count == 0 || !batch.blended()) {
                 continue;
             }
-            Batch held = frame.held.batch(batch.part, batch.texture, batch.translucent);
+            Batch held = frame.held.batch(batch.part, batch.texture, batch.sprite, batch.translucent);
             long from = MemoryUtil.memAddress(batch.instances);
             for (int i = 0; i < batch.count; i++) {
                 int to = held.reserve();
@@ -651,7 +664,7 @@ public final class DirectRenderer {
             if (held.count == 0) {
                 continue;
             }
-            Batch batch = queue.batch(held.part, held.texture, held.translucent);
+            Batch batch = queue.batch(held.part, held.texture, held.sprite, held.translucent);
             long from = MemoryUtil.memAddress(held.instances);
             for (int i = 0; i < held.count; i++) {
                 int to = batch.reserve();
@@ -663,27 +676,60 @@ public final class DirectRenderer {
         heldQueue.reset();
     }
 
-    private static void flushGuest(DirectPass pass, PassQueue queue) {
-        DirectStats.flushBegin(pass);
+    private static List<Batch> live(PassQueue queue) {
         List<Batch> batches = new ArrayList<>(queue.order.size());
-        int instances = 0;
         for (Batch batch : queue.order) {
             if (batch.count > 0) {
                 batches.add(batch);
-                instances += batch.count;
             }
         }
+        return batches;
+    }
+
+    /** Glint copies through the pack's glint program; none in its shadow pass. */
+    private static void flushGuest(DirectPass pass, PassQueue queue, @Nullable PassQueue entityGlints,
+                                   @Nullable PassQueue itemGlints) {
+        DirectStats.flushBegin(pass);
+        List<Batch> batches = live(queue);
+        int instances = queue.instances();
+        if (pass == DirectPass.SHADOW) {
+            entityGlints = null;
+            itemGlints = null;
+        }
+        InstanceRing ring = InstanceRing.direct();
+        int previousIndirect = ring.cull() ? glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING) : -1;
         try {
-            // TODO: GPU cull under a shaderpack: shadow pass needs the shadow camera's clip volume.
             stagedCount = 0;
             STAGED[stagedCount++] = queue;
-            stageInstances(null);
+            if (entityGlints != null) {
+                STAGED[stagedCount++] = entityGlints;
+            }
+            if (itemGlints != null) {
+                STAGED[stagedCount++] = itemGlints;
+            }
+            stageInstances(guest.viewProjection(GUEST_VIEW_PROJECTION));
+            if (ring.cull()) {
+                glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
+            }
             BoneBuffer.direct()
                     .uploadAndBind();
             MorphBuffer.getInstance()
                     .bind();
-            guest.flush(pass, batches);
+            if (!batches.isEmpty()) {
+                guest.flush(pass, batches);
+            }
+            if (entityGlints != null) {
+                guest.flushGlint(pass, live(entityGlints), GLINT_ENTITY,
+                        glintMatrix(GLINT_ENTITY_X, GLINT_ENTITY_Y));
+            }
+            if (itemGlints != null) {
+                guest.flushGlint(pass, live(itemGlints), GLINT_ITEM, itemGlintMatrix());
+            }
         } finally {
+            queue.resetGlints();
+            if (previousIndirect >= 0) {
+                glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, previousIndirect);
+            }
             drawsLastFlush = batches.size();
             instancesLastFlush = instances;
             palettesLastFlush = queue.palettes.size() + queue.blendPalettes.size();
@@ -788,6 +834,7 @@ public final class DirectRenderer {
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
                 program.banded(material.banded());
                 DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                program.uvRegion(batch.sprite);
                 drawBatch(batch);
             }
         } finally {
@@ -801,20 +848,33 @@ public final class DirectRenderer {
         *///?}
     }
 
+    /** Vanilla item glint density follows the atlas size (UV scale 8 over atlas UVs). */
+    private static Matrix4f itemGlintMatrix() {
+        TextureAtlasAccessor atlas = (TextureAtlasAccessor) net.minecraft.client.Minecraft.getInstance()
+                .getTextureManager()
+                .getTexture(ITEM_ATLAS);
+        return glintMatrix(8.0f * 16.0f / atlas.gemrender$width(), 8.0f * 16.0f / atlas.gemrender$height());
+    }
+
+    /** Vanilla's glint texture matrix (scroll, tilt, scale) over the glint coordinate. */
+    private static Matrix4f glintMatrix(float scaleX, float scaleY) {
+        long scroll = (long) (System.nanoTime() / 1_000_000L * net.minecraft.client.Minecraft.getInstance().options
+                .glintSpeed()
+                .get() * 8.0);
+        return GLINT_MATRIX.translation(-(scroll % 110000L) / 110000.0f, (scroll % 30000L) / 30000.0f, 0.0f)
+                .rotateZ((float) (Math.PI / 18.0))
+                .scale(scaleX, scaleY, 1.0f);
+    }
+
     /**
      * {@code glints} as vanilla's glint types draw: glint texture scrolled by the texture matrix, added
      * ({@code SRC_COLOR, ONE}), depth tested, no depth write. Divergence: coordinates from mesh position, not UV
      * (slot and atlas UVs span a sub-rectangle).
      */
-    private static void drawGlint(PassQueue glints, DirectProgram program, ResourceLocation texture, float scale) {
+    private static void drawGlint(PassQueue glints, DirectProgram program, ResourceLocation texture, Matrix4f matrix) {
         net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
-        long scroll = (long) (System.nanoTime() / 1_000_000L * minecraft.options.glintSpeed()
-                .get() * 8.0);
-        GLINT_MATRIX.translation(-(scroll % 110000L) / 110000.0f, (scroll % 30000L) / 30000.0f, 0.0f)
-                .rotateZ((float) (Math.PI / 18.0))
-                .scale(scale);
         DirectVanilla.bindTexture(UNIT_GLINT, texture);
-        program.glint(GLINT_MATRIX, minecraft.options.glintStrength()
+        program.glint(matrix, minecraft.options.glintStrength()
                 .get()
                 .floatValue());
         program.sceneTest(false);
@@ -836,6 +896,7 @@ public final class DirectRenderer {
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
                 program.banded(material.banded());
                 DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                program.uvRegion(batch.sprite);
                 drawBatch(batch);
                 drawsLastFlush++;
             }
@@ -883,6 +944,7 @@ public final class DirectRenderer {
             program.alphaCutoff(material.alphaCutoff());
             program.banded(material.banded());
             DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture != null ? batch.texture : material.texture());
+            program.uvRegion(batch.sprite);
 
             drawBatch(batch);
 
@@ -917,6 +979,9 @@ public final class DirectRenderer {
         private final ResidentModel.Part part;
         @Nullable
         private final ResourceLocation texture;
+        /** {@link TextureSlots#sprite}: slot UV spans it in {@link #texture}. */
+        @Nullable
+        private final TextureAtlasSprite sprite;
         /** Blended whatever the material says: {@link DrawLook#translucent()}. */
         private final boolean translucent;
 
@@ -929,9 +994,11 @@ public final class DirectRenderer {
         /** {@link InstanceCull#worth}: culled, count from {@link #command}; else copied whole. */
         private boolean indirect;
 
-        Batch(ResidentModel.Part part, @Nullable ResourceLocation texture, boolean translucent) {
+        Batch(ResidentModel.Part part, @Nullable ResourceLocation texture, @Nullable TextureAtlasSprite sprite,
+              boolean translucent) {
             this.part = part;
             this.texture = texture;
+            this.sprite = sprite;
             this.translucent = translucent;
             this.instances = MemoryUtil.memAlloc(16 * ResidentMesh.INSTANCE_STRIDE);
         }
@@ -970,14 +1037,29 @@ public final class DirectRenderer {
         }
 
         @Override
+        @Nullable
+        public TextureAtlasSprite sprite() {
+            return sprite;
+        }
+
+        @Override
         public int instances() {
             return count;
         }
 
         @Override
         public void draw() {
-            part.mesh()
-                    .drawGuest(InstanceRing.direct(), first, count);
+            InstanceRing ring = InstanceRing.direct();
+            if (ring.cull() && indirect) {
+                part.mesh()
+                        .drawGuestCulled(ring, command);
+            } else if (ring.cull()) {
+                part.mesh()
+                        .drawGuestMirror(ring, first, count);
+            } else {
+                part.mesh()
+                        .drawGuest(ring, first, count);
+            }
         }
 
         void free() {
@@ -1025,21 +1107,22 @@ public final class DirectRenderer {
         }
 
         /** {@code texture} null => the material's own. */
-        Batch batch(ResidentModel.Part part, @Nullable ResourceLocation texture, boolean translucent) {
+        Batch batch(ResidentModel.Part part, @Nullable ResourceLocation texture, @Nullable TextureAtlasSprite sprite,
+                    boolean translucent) {
             if (texture == null) {
                 Map<ResidentModel.Part, Batch> byPart = translucent ? translucentBatches : batches;
                 Batch batch = byPart.get(part);
                 if (batch == null) {
-                    batch = new Batch(part, null, translucent);
+                    batch = new Batch(part, null, null, translucent);
                     byPart.put(part, batch);
                     order.add(batch);
                 }
                 return batch;
             }
-            Batch batch = slotBatches.get(probe.set(part, texture, translucent));
+            Batch batch = slotBatches.get(probe.set(part, texture, sprite, translucent));
             if (batch == null) {
-                batch = new Batch(part, texture, translucent);
-                slotBatches.put(new SlotKey().set(part, texture, translucent), batch);
+                batch = new Batch(part, texture, sprite, translucent);
+                slotBatches.put(new SlotKey().set(part, texture, sprite, translucent), batch);
                 order.add(batch);
             }
             return batch;
@@ -1179,11 +1262,15 @@ public final class DirectRenderer {
     private static final class SlotKey {
         private ResidentModel.Part part;
         private ResourceLocation texture;
+        @Nullable
+        private TextureAtlasSprite sprite;
         private boolean translucent;
 
-        SlotKey set(ResidentModel.Part part, ResourceLocation texture, boolean translucent) {
+        SlotKey set(ResidentModel.Part part, ResourceLocation texture, @Nullable TextureAtlasSprite sprite,
+                    boolean translucent) {
             this.part = part;
             this.texture = texture;
+            this.sprite = sprite;
             this.translucent = translucent;
             return this;
         }
@@ -1191,7 +1278,7 @@ public final class DirectRenderer {
         @Override
         public boolean equals(Object other) {
             return other instanceof SlotKey key && key.part == part && key.translucent == translucent
-                    && key.texture.equals(texture);
+                    && key.sprite == sprite && key.texture.equals(texture);
         }
 
         @Override

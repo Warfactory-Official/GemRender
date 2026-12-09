@@ -10,6 +10,14 @@ public final class GlState {
     private GlState() {
     }
 
+    /**
+     * Rebinds a program saved by {@code GL_CURRENT_PROGRAM}. Saved one deleted while current (vanilla pipeline compile,
+     * reload) is freed once unbound => rebinding it = GL_INVALID_VALUE; 0 then.
+     */
+    public static void restoreProgram(int previous) {
+        org.lwjgl.opengl.GL20C.glUseProgram(previous != 0 && org.lwjgl.opengl.GL20C.glIsProgram(previous) ? previous : 0);
+    }
+
     public static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
 
         //? if >=26.1 {

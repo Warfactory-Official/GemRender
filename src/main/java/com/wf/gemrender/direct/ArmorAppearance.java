@@ -19,10 +19,14 @@ import java.util.Map;
  * item). {@code entity} is {@code null} on 26.1 (render-state pipeline) and in {@link ArmorAppearances#draw} without
  * a wearer.
  *
- * <p>Trims: GemRender draws none (vanilla trim sprites live only in the trim atlas). A provider that shows trims reads
- * the stack's trim in {@link #model} / {@link #slots} and draws them as its own meshes or textures.
+ * <p>Trims: {@link #TRIM_SLOT} meshes take the stack's vanilla trim sprite ({@link #slots} ignored for that slot); no
+ * trim => not drawn. Their UVs = vanilla armour layer layout (64x32; legs => inner layer, else outer).
+ * {@link LayerRig#bake(net.minecraft.client.model.geom.ModelLayerLocation, java.util.List, java.util.Set)} with both
+ * slots = vanilla's trimmed piece.
  */
 public interface ArmorAppearance {
+    String TRIM_SLOT = "trim";
+
     /** glTF armour frame: y up, face -z, origin at vanilla's model origin. */
     Matrix4fc GLTF = new Matrix4f().scaling(-1.0f, -1.0f, 1.0f);
     /** Vanilla model space (blocks, y down): {@link LayerRig} output. */

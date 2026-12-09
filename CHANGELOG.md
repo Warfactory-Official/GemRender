@@ -15,7 +15,16 @@
   and `ArmorRig.DEFAULT_BONES` / `PARTS` moved there. `ArmorAppearance`: `slots`, `glint`, `bones`, `space`. Bound
   nodes follow part pivots too (crouch).
 - Enchantment glint on the direct path (`DrawLook.Glint`): armour `ArmorAppearance.glint`, items
-  `ItemAppearance.glint` (default `stack.hasFoil()`). Trims: provider's job.
+  `ItemAppearance.glint` (default `stack.hasFoil()`). Entity glint density = vanilla armour layer (64x32: x 0.25,
+  y 0.5 /block); item glint = 16 px/block over the live item atlas size, as vanilla's atlas-UV glint. Under a shaderpack: pack's `armor_glint` program.
+- Trims: `ArmorAppearance.TRIM_SLOT` meshes take the stack's vanilla trim sprite (vanilla armour layer UVs; legs =>
+  inner; provider's `slots` ignored there). `LayerRig.bake / supplier(layer, List<slot>, roots)`: one cube copy per
+  slot. `TextureSlots.sprite(slot)`: slot UV 0..1 -> an atlas sprite.
+- 26.1: `GL_INVALID_VALUE` in `glUseProgram` at pipeline precompile gone: init-time program restores skip a program
+  deleted while current (`GlState.restoreProgram`).
+- 26.1 `createLaunchScripts`: `data` run uses moddev's `clientData`.
+- Under a shaderpack: outline copies drawn (vanilla entity target); GPU cull with the pass's own matrices (shadow
+  camera in the shadow pass).
 - `EntityAppearances`: a living entity's model cubes replaced by a GemRender model (type or model class), vanilla
   look kept (translucent, outline, overlay). `PartRig` (nodes follow named parts), `LayerRig` (vanilla layer as a
   model), `TextureSlots.all`, `RigBuilder.attachSlot` / `buildSlots`. <26.1.

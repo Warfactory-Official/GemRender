@@ -1,5 +1,6 @@
 package com.wf.gemrender.direct;
 
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,6 +19,12 @@ public interface TextureSlots {
 
     @Nullable
     ResourceLocation texture(String slot);
+
+    /** Non-null => {@code slot}'s UV 0..1 spans this sprite in its atlas; {@link #texture} unused for {@code slot}. */
+    @Nullable
+    default TextureAtlasSprite sprite(String slot) {
+        return null;
+    }
 
     /** {@code true} => {@code slot}'s meshes unlit: texture colour as is, no shading, lightmap or dynamic lights. */
     default boolean emissive(String slot) {

@@ -17,6 +17,8 @@ layout(location = 14) in vec4 _gr_overlayUv;
 layout(location = 15) in vec4 _gr_paint;
 
 uniform mat4 _gr_modelView;
+// Slot UV 0..1 -> atlas sprite (u0, v0, du, dv); du == 0 => whole texture.
+uniform vec4 _gr_uvRegion;
 uniform mat4 _gr_projection;
 
 out vec2 _gr_texCoord;
@@ -56,7 +58,8 @@ void main() {
 
     _gr_shadeNormal = normalize(mat3(_gr_pose) * (mat3(skin) * normal));
 
-    _gr_texCoord = _gr_uv + _gr_overlayUv.zw;
+    _gr_texCoord = _gr_uvRegion.z == 0.0 ? _gr_uv + _gr_overlayUv.zw
+            : _gr_uvRegion.xy + (_gr_uv + _gr_overlayUv.zw) * _gr_uvRegion.zw;
     _gr_lightCoord = _gr_light;
     _gr_tint = _gr_color * gemrender_unpackRgba8(_gr_extra.y);
     _gr_overlayCoord = _gr_overlayUv.xy;

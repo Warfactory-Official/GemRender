@@ -40,8 +40,14 @@ public final class ShaderSources {
 		return out.toString();
 	}
 
+	/** NeoForge 26.1 test layer: vanilla assets only on the system loader's classpath. */
+	private static InputStream open(String resourcePath) {
+		InputStream in = ShaderSources.class.getClassLoader().getResourceAsStream(resourcePath);
+		return in != null ? in : ClassLoader.getSystemClassLoader().getResourceAsStream(resourcePath);
+	}
+
 	public static String read(String resourcePath) {
-		try (InputStream in = ShaderSources.class.getClassLoader().getResourceAsStream(resourcePath)) {
+		try (InputStream in = open(resourcePath)) {
 			if (in == null) {
 				throw new AssertionError("Shader not found on the test classpath: " + resourcePath);
 			}

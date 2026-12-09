@@ -79,7 +79,7 @@ public final class ComputeState {
 
     /** Indexed before generic: {@code glBindBufferBase/Range} also rebind the generic SSBO target. */
     public void restore() {
-        glUseProgram(program);
+        GlState.restoreProgram(program);
         for (int i = 0; i < storage.length; i++) {
             if (storageSize[i] == 0) {
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, storage[i], storageName[i]);

@@ -243,7 +243,7 @@ public final class LightShafts {
         dayFadeLoc = glGetUniformLocation(program, "_gs_dayFade");
         densityLoc = glGetUniformLocation(program, "_gs_density");
         timeLoc = glGetUniformLocation(program, "_gs_time");
-        glUseProgram(previous);
+        GlState.restoreProgram(previous);
         vao = glGenVertexArrays();
         return true;
     }

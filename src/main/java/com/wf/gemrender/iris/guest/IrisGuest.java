@@ -1,11 +1,15 @@
 package com.wf.gemrender.iris.guest;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.direct.DirectGuest;
 import com.wf.gemrender.direct.DirectPass;
 import com.wf.gemrender.direct.DirectRenderer;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shadows.ShadowRenderer;
+
+import net.minecraft.resources.ResourceLocation;
+import org.joml.Matrix4f;
 
 import java.util.List;
 
@@ -30,9 +34,22 @@ public final class IrisGuest implements DirectGuest {
     }
 
     @Override
+    public Matrix4f viewProjection(Matrix4f out) {
+        return out.set(RenderSystem.getProjectionMatrix())
+                .mul(RenderSystem.getModelViewMatrix());
+    }
+
+    @Override
     public void flush(DirectPass pass, List<? extends Batch> batches) {
         GuestRenderer.flush((IrisRenderingPipeline) Iris.getPipelineManager()
                 .getPipelineNullable(), pass, batches);
+    }
+
+    @Override
+    public void flushGlint(DirectPass pass, List<? extends Batch> batches, ResourceLocation texture,
+                           Matrix4f textureMatrix) {
+        GuestRenderer.flushGlint((IrisRenderingPipeline) Iris.getPipelineManager()
+                .getPipelineNullable(), batches, texture, textureMatrix);
     }
 
     @Override

@@ -11,7 +11,9 @@ import com.wf.gemrender.render.MorphBuffer;
 import com.wf.gemrender.render.Vanilla;
 import com.wf.gemrender.volume.SceneDepth;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
@@ -49,6 +51,7 @@ final class DirectProgram {
     private int opaqueLoc;
     private int outlineLoc;
     private int glintLoc;
+    private int uvRegionLoc;
     private int glintMatrixLoc;
     private int glintAlphaLoc;
     private int focusALoc;
@@ -138,6 +141,7 @@ final class DirectProgram {
             opaqueLoc = glGetUniformLocation(program, "_gr_opaquePass");
             outlineLoc = glGetUniformLocation(program, "_gr_outline");
             glintLoc = glGetUniformLocation(program, "_gr_glint");
+            uvRegionLoc = glGetUniformLocation(program, "_gr_uvRegion");
             glintMatrixLoc = glGetUniformLocation(program, "_gr_glintMatrix");
             glintAlphaLoc = glGetUniformLocation(program, "_gr_glintAlpha");
             focusALoc = glGetUniformLocation(program, "_gr_focusA");
@@ -227,6 +231,16 @@ final class DirectProgram {
             glUniformMatrix4fv(glintMatrixLoc, false, matrix.get(stack.mallocFloat(16)));
         }
         glUniform1f(glintAlphaLoc, alpha);
+    }
+
+    /** Slot UV 0..1 -> {@code sprite}'s rectangle; null => whole texture. */
+    void uvRegion(@Nullable TextureAtlasSprite sprite) {
+        if (sprite == null) {
+            glUniform4f(uvRegionLoc, 0.0f, 0.0f, 1.0f, 1.0f);
+        } else {
+            glUniform4f(uvRegionLoc, sprite.getU0(), sprite.getV0(), sprite.getU1() - sprite.getU0(),
+                    sprite.getV1() - sprite.getV0());
+        }
     }
 
     void glintOff() {

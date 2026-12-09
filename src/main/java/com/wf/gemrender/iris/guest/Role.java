@@ -8,6 +8,7 @@ enum Role {
     ENTITIES_TRANSLUCENT(ProgramId.EntitiesTrans, false),
     // Iris draws non-block translucent items in its solid hand pass, with the solid hand program.
     HAND(ProgramId.Hand, false),
+    GLINT(ProgramId.ArmorGlint, false),
     //? if >=1.21 {
     SHADOW(ProgramId.ShadowEntities, true);
     //?} else {

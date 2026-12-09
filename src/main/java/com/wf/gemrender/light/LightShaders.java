@@ -1,5 +1,6 @@
 package com.wf.gemrender.light;
 
+import com.wf.gemrender.render.GlState;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.Ids;
 //? if iris {
@@ -370,9 +371,9 @@ public final class LightShaders {
         glUniform1i(glGetUniformLocation(program, "_grl_cookies"), LightCookies.UNIT);
         glUniform1i(glGetUniformLocation(program, "_grl_grid"), LightGrid.UNIT);
         glUniform1i(glGetUniformLocation(program, "_grl_shadows"), LightShadows.UNIT);
-        // A reload deletes the programs it replaces; one still current dies once unbound here.
-        glUseProgram(glIsProgram(previous) ? previous : 0);
+        GlState.restoreProgram(previous);
     }
+
 
     static boolean standDown() {
         //? if iris {

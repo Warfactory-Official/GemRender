@@ -154,7 +154,9 @@ final class GuestPrograms {
                     pipeline.getFrameUpdateNotifier(), pipeline, flipped, FogMode.PER_VERTEX, false, false,
                     role.shadow, false, pipeline.getCustomUniforms());
             GemRender.LOGGER.info("Guest program {} built over {}", name, source.getName());
-            return new GuestProgram(shader, before, after);
+            return new GuestProgram(shader, before, after,
+                    org.lwjgl.opengl.GL20C.glGetUniformLocation(shader.getId(), "_gr_uvRegion"),
+                    org.lwjgl.opengl.GL20C.glGetUniformLocation(shader.getId(), "_gr_glintUv"));
         } catch (IOException | RuntimeException e) {
             GemRender.LOGGER.error("Could not build GemRender's guest program over {} ({}); those copies are not "
                     + "drawn under this pack", source.getName(), name, e);

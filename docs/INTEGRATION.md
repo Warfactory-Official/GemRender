@@ -1159,8 +1159,10 @@ ArmorAppearances.register(Items.IRON_HELMET, new ArmorAppearance() {
   vanilla part as a cube would: rotation and pivot (crouch included). Missing name => skipped.
 - `space()`: `GLTF` (default; y up, face -z, origin = vanilla model origin) or `MODEL`.
 - Glint: `glint(entity, stack, slot)`, default `stack.hasFoil()`; drawn by GemRender (`DrawLook.Glint.ENTITY`).
-- Trims: none drawn (vanilla trim sprites live only in the trim atlas). A provider showing trims reads the stack's
-  trim component in `model` / `slots`.
+- Trims: meshes with `extras.textureSlot = "trim"` (`ArmorAppearance.TRIM_SLOT`) take the stack's vanilla trim
+  sprite; UVs = vanilla armour layer layout (64x32; legs => inner layer). No trim => not drawn; `slots` ignored for
+  `trim`. `LayerRig.supplier(layer, List.of("armor", TRIM_SLOT), roots)` = vanilla's piece + its trim.
+  `TextureSlots.sprite(slot)`: any slot -> an atlas sprite (slot UV 0..1 spans it).
 - `entity` null on 26.1 (render-state pipeline); slot from the stack's `EQUIPPABLE`.
 - Custom layers (backpack, lamp): `ArmorAppearances.draw(wearer, parentModel, stack, slot, appearance, pose, light,
   overlay)` -> `WornPose`; `node(name, out)` = node matrix in the layer's `PoseStack` space, valid until that
@@ -1179,7 +1181,7 @@ ArmorAppearances.register(Items.IRON_HELMET, new ArmorAppearance() {
 | `submitPalette(model, palette, morphBlock, ..., paint, reference, restPalette)` | caller's final skin matrices |
 
 - Shared tail `pass, variant, slots, look`. `DrawLook.BODY` plain; `DrawLook.of(body, translucent, outlineRgb | -1, glint)` = vanilla's entity choice (outline LEVEL only); `DrawLook.SLOTS_ONLY` = slot meshes only.
-- Glint (`DrawLook.Glint.ENTITY` / `ITEM`): same records drawn again after the pass, vanilla's glint texture, texture matrix, strength and blend; coordinates from mesh position (divergence: slot / atlas UVs span a sub-rectangle). Dropped under a shaderpack (TODO).
+- Glint (`DrawLook.Glint.ENTITY` / `ITEM`): same records drawn again after the pass, vanilla's glint texture, texture matrix, strength and blend; coordinates from mesh position (divergence: slot / atlas UVs span a sub-rectangle). Under a shaderpack: pack's `armor_glint` program, same coordinate; none in its shadow pass. Outline copies under a pack: vanilla entity target, as without.
 - Own screen / own hand pass: `flushGui()` / `flushHand()`.
 
 ### Batching, and where it happens

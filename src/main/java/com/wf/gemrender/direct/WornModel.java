@@ -46,6 +46,7 @@ final class WornModel implements WornPose {
     private final Matrix4f posed = new Matrix4f();
 
     private final Attach attach = new Attach();
+    private final ArmorTrims trims = new ArmorTrims();
 
     WornModel(ArmorAppearance appearance) {
         this.appearance = appearance;
@@ -91,7 +92,7 @@ final class WornModel implements WornPose {
                 .mul(space);
         int tint = appearance.tint(wearer, stack, slot);
         DirectRenderer.submitState(model, state, posed, light, overlay, tint, DirectPass.LEVEL,
-                appearance.variant(wearer, stack, slot), appearance.slots(wearer, stack, slot),
+                appearance.variant(wearer, stack, slot), trims.wrap(appearance.slots(wearer, stack, slot), stack, slot),
                 DrawLook.of(true, false, -1, appearance.glint(wearer, stack, slot)));
         drawn = model;
         attach.begin(table, light, overlay, tint);

@@ -2,6 +2,7 @@ package com.wf.gemrender.light;
 
 import com.wf.gemrender.render.ComputeBindings;
 import com.wf.gemrender.render.ComputeProgram;
+import com.wf.gemrender.render.GlState;
 import com.wf.gemrender.render.ComputeState;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,7 +53,7 @@ final class LightGridCompute {
         int previous = glGetInteger(GL_CURRENT_PROGRAM);
         linked.use();
         glUniform1i(linked.uniform("_gr_grid"), ComputeBindings.IMAGE_LIGHT_GRID);
-        glUseProgram(previous);
+        GlState.restoreProgram(previous);
         program = linked;
         probed = true;
     }

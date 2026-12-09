@@ -213,16 +213,9 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 		draw(stack, DirectRenderer.itemContext(), pose, light, overlay);
 	}
 
-	// The corners of the cell a vanilla item occupies, in the frame vanilla measures them in: [0,1]^3,
-	// the block-model box, before the translate(-0.5, -0.5, -0.5) that #draw undoes. Vanilla uses these
-	// for the GUI bounding box and to decide whether an item is oversized enough to need its own render
-	// target rather than an atlas slot; a glTF is arbitrary and GemRender does not measure it, so this
-	// claims exactly the space a vanilla item occupies.
-	//
-	// An asset that overflows that box is clipped to it on 26.1, where each item is drawn into a
-	// scissored GuiItemAtlas slot -- there is no such clip on 1.20.1 or 1.21.1. Fitting the model is
-	// what ItemAppearance#transform is for; an item that is meant to overflow declares
-	// "oversized_in_gui": true in its client item JSON, which is what moves it off the atlas.
+	// Cell vanilla sizes the GUI slot / oversize check from: [0,1]^3, before the translate(-0.5) #draw undoes. An
+	// asset overflowing it is clipped to its GuiItemAtlas slot on 26.1 (no clip on 1.20.1 / 1.21.1); fit via
+	// ItemAppearance#transform, or "oversized_in_gui": true in the client item JSON.
 	@Override
 	public void getExtents(Consumer<Vector3fc> output) {
 		for (int i = 0; i < 8; i++) {
@@ -310,17 +303,8 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 
         pose.pushPose();
         try {
-            // Vanilla hands an item renderer the cell with its ORIGIN AT A CORNER: every version applies
-            // translate(-0.5, -0.5, -0.5) after the display transform, because a vanilla item is a block
-            // model whose quads live in [0,1]^3. A glTF is authored around its own origin, so without
-            // this every GemRender item is drawn half a cell off along all three axes -- rotated by
-            // whatever the display transform is, so it reads as an odd offset rather than as a shift.
-            //
-            // It was invisible until 26.1. Nothing clips a GUI item on 1.20.1 or 1.21.1, so the model
-            // simply drew outside its 16x16 box and the eye took the result for the item; 26.1 renders
-            // each item into a GuiItemAtlas slot under a scissor, and the same half-cell offset is
-            // clipped away to a sliver. Correcting it here -- rather than in each ItemAppearance -- is
-            // what makes one asset look the same on all three.
+            // Vanilla cell origin = a corner (translate(-0.5) after the display transform, every version) => undone:
+            // glTF origin = cell centre.
             pose.translate(0.5f, 0.5f, 0.5f);
 
             appearance.transform(stack, context, pose);

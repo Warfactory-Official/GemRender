@@ -27,7 +27,8 @@ import java.util.function.Supplier;
 /**
  * A vanilla model layer as a GemRender model: one rigid node per {@link ModelPart} (named by its {@code getChild}
  * name, the layer root {@code "root"}), the cubes at rest in vanilla model space, every primitive in texture slot
- * {@code slot}, alpha cutoff 0.1, double sided (vanilla's entity cutout). Pairs with {@link PartRig#BY_NAME}.
+ * {@code slot} (several slots => one copy per slot, drawn in list order), alpha cutoff 0.1, double sided (vanilla's
+ * entity cutout). Pairs with {@link PartRig#BY_NAME}.
  */
 public final class LayerRig {
     private static final List<Baked> BAKED = new CopyOnWriteArrayList<>();
@@ -46,13 +47,18 @@ public final class LayerRig {
      * left_leg}; FEET {@code right_leg, left_leg}).
      */
     public static GemRenderGltfModel bake(ModelLayerLocation layer, String slot, Set<String> roots) {
+        return bake(layer, List.of(slot), roots);
+    }
+
+    /** E.g. {@code List.of("armor", ArmorAppearance.TRIM_SLOT)}: the trim drawn over the same cubes. */
+    public static GemRenderGltfModel bake(ModelLayerLocation layer, List<String> slots, Set<String> roots) {
         return bake(Minecraft.getInstance()
                 .getEntityModels()
-                .bakeLayer(layer), layer.toString(), slot, roots);
+                .bakeLayer(layer), layer.toString(), slots, roots);
     }
 
     /** {@code root} at its initial pose; {@code name} for the log. */
-    static GemRenderGltfModel bake(ModelPart root, String name, String slot, Set<String> roots) {
+    static GemRenderGltfModel bake(ModelPart root, String name, List<String> slots, Set<String> roots) {
         Map<String, List<RigGeometry>> cubes = new LinkedHashMap<>();
         root.visit(new PoseStack(), (pose, path, index, cube) -> {
             if (!roots.isEmpty() && (path.isEmpty() || !roots.contains(path.split("/")[1]))) {
@@ -73,10 +79,12 @@ public final class LayerRig {
         for (String path : cubes.keySet()) {
             bone(rig, bones, root, path);
         }
-        for (Map.Entry<String, List<RigGeometry>> part : cubes.entrySet()) {
-            int bone = bones.get(part.getKey());
-            for (RigGeometry geometry : part.getValue()) {
-                rig.attachSlot(bone, geometry, slot, 0.1f, true);
+        for (String slot : slots) {
+            for (Map.Entry<String, List<RigGeometry>> part : cubes.entrySet()) {
+                int bone = bones.get(part.getKey());
+                for (RigGeometry geometry : part.getValue()) {
+                    rig.attachSlot(bone, geometry, slot, 0.1f, true);
+                }
             }
         }
         return rig.buildSlots(Map.of());
@@ -93,7 +101,13 @@ public final class LayerRig {
     /** {@link #supplier(ModelLayerLocation, String)} of {@link #bake(ModelLayerLocation, String, Set)}. */
     public static Supplier<@Nullable GemRenderGltfModel> supplier(ModelLayerLocation layer, String slot,
                                                                 Set<String> roots) {
-        Baked baked = new Baked(layer, slot, Set.copyOf(roots));
+        return supplier(layer, List.of(slot), roots);
+    }
+
+    /** {@link #supplier(ModelLayerLocation, String)} of {@link #bake(ModelLayerLocation, List, Set)}. */
+    public static Supplier<@Nullable GemRenderGltfModel> supplier(ModelLayerLocation layer, List<String> slots,
+                                                                Set<String> roots) {
+        Baked baked = new Baked(layer, List.copyOf(slots), Set.copyOf(roots));
         BAKED.add(baked);
         return baked;
     }
@@ -128,15 +142,15 @@ public final class LayerRig {
 
     private static final class Baked implements Supplier<@Nullable GemRenderGltfModel> {
         private final ModelLayerLocation layer;
-        private final String slot;
+        private final List<String> slots;
         private final Set<String> roots;
         @Nullable
         private volatile GemRenderGltfModel model;
         private boolean warned;
 
-        Baked(ModelLayerLocation layer, String slot, Set<String> roots) {
+        Baked(ModelLayerLocation layer, List<String> slots, Set<String> roots) {
             this.layer = layer;
-            this.slot = slot;
+            this.slots = slots;
             this.roots = roots;
         }
 
@@ -146,7 +160,7 @@ public final class LayerRig {
             GemRenderGltfModel baked = model;
             if (baked == null) {
                 try {
-                    baked = bake(layer, slot, roots);
+                    baked = bake(layer, slots, roots);
                     model = baked;
                 } catch (RuntimeException e) {
                     if (!warned) {

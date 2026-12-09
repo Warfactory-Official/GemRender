@@ -76,7 +76,7 @@ class PartRigTest {
     void restPaletteDrawsVanillaRestVertices() {
         ModelPart root = pigRoot();
         PigModel<Pig> pig = new PigModel<>(root);
-        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         Matrix4f[] palette = gltf.newPalette();
         assertThat(pose(root, pig, gltf, palette)).isTrue();
         assertSameVertices(gltf, palette, vanilla(pig));
@@ -91,7 +91,7 @@ class PartRigTest {
         root.getChild("head").y += 2.0f;
         root.getChild("right_hind_leg").xRot = 0.7f;
         root.getChild("left_front_leg").zRot = -0.2f;
-        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         Matrix4f[] palette = gltf.newPalette();
         assertThat(pose(root, pig, gltf, palette)).isTrue();
         assertSameVertices(gltf, palette, vanilla(pig));
@@ -102,7 +102,7 @@ class PartRigTest {
         ModelPart root = pigRoot();
         PigModel<Pig> pig = new PigModel<>(root);
         root.getChild("head").visible = false;
-        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         Matrix4f[] palette = gltf.newPalette();
         assertThat(pose(root, pig, gltf, palette)).isTrue();
         int head = gltf.layout()
@@ -122,14 +122,38 @@ class PartRigTest {
         for (String part : PARTS) {
             root.getChild(part).visible = false;
         }
-        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         assertThat(pose(root, pig, gltf, gltf.newPalette())).isFalse();
     }
 
     @Test
+    void eachSlotGetsItsOwnCopyInListOrder() {
+        GemRenderGltfModel one = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
+        GemRenderGltfModel two = LayerRig.bake(pigRoot(), "pig", List.of("skin", ArmorAppearance.TRIM_SLOT), Set.of());
+        int vertices = one.slotMeshes()
+                .stream()
+                .mapToInt(m -> m.mesh()
+                        .geometry()
+                        .vertexCount())
+                .sum();
+        assertThat(two.slotMeshes()).extracting(m -> m.slot())
+                .containsOnly("skin", ArmorAppearance.TRIM_SLOT)
+                .startsWith("skin")
+                .endsWith(ArmorAppearance.TRIM_SLOT);
+        assertThat(two.slotMeshes()
+                .stream()
+                .filter(m -> m.slot()
+                        .equals(ArmorAppearance.TRIM_SLOT))
+                .mapToInt(m -> m.mesh()
+                        .geometry()
+                        .vertexCount())
+                .sum()).isEqualTo(vertices);
+    }
+
+    @Test
     void rootsFilterKeepsNamedSubtrees() {
-        GemRenderGltfModel head = LayerRig.bake(pigRoot(), "pig", "skin", Set.of("head"));
-        GemRenderGltfModel all = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel head = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of("head"));
+        GemRenderGltfModel all = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         int headVertices = head.slotMeshes()
                 .getFirst()
                 .mesh()
@@ -185,7 +209,7 @@ class PartRigTest {
 
     @Test
     void nodeNamesArePartNames() {
-        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", "skin", Set.of());
+        GemRenderGltfModel gltf = LayerRig.bake(pigRoot(), "pig", List.of("skin"), Set.of());
         NodeTable table = gltf.layout()
                 .nodeTable();
         for (String name : List.of("root", "head", "body", "right_hind_leg", "left_hind_leg", "right_front_leg",

@@ -216,6 +216,31 @@ final class ResidentMesh {
         guestRing = drawWith(ring, guestVao, guestRing, false, first, count);
     }
 
+    /** {@link #drawCulled} through the guest VAO. */
+    void drawGuestCulled(InstanceRing ring, long command) {
+        bindGuestMirror(ring);
+        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, command);
+        glBindVertexArray(0);
+    }
+
+    /** {@link #drawMirror} through the guest VAO. */
+    void drawGuestMirror(InstanceRing ring, int first, int count) {
+        bindGuestMirror(ring);
+        glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
+        glBindVertexArray(0);
+    }
+
+    private void bindGuestMirror(InstanceRing ring) {
+        if (guestVao == 0) {
+            createGuest();
+        }
+        glBindVertexArray(guestVao);
+        if (guestRing != ring.generation()) {
+            instanceLayout(ring.mirror(), 0L, false);
+            guestRing = ring.generation();
+        }
+    }
+
     /** Returns the ring generation {@code array} now points at. */
     private int drawWith(InstanceRing ring, int array, int pointed, boolean paint, int first, int count) {
         glBindVertexArray(array);

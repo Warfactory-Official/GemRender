@@ -18,6 +18,7 @@
     "OitFramebufferMixin",
     "VolumeSourcesMixin",
     "texture.NativeImageAccessor",
+    "texture.TextureAtlasAccessor",
     "texture.NativeImageReadMixin"
   ]
 }

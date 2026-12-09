@@ -1,5 +1,7 @@
 package com.wf.gemrender.gl;
 
+import org.lwjgl.opengl.GL46C;
+
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MAJOR;
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MINOR;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_CORE_PROFILE;
@@ -99,6 +101,34 @@ public final class HeadlessGl implements AutoCloseable {
 
 	public static void samplerUnit(int program, String name, int unit) {
 		glUniform1i(glGetUniformLocation(program, name), unit);
+	}
+
+	/**
+	 * Every active sampler still on unit 0 except {@code keep} -> its own empty unit (from 24): unassigned samplers alias
+	 * unit 0 => two types on one unit => GL_INVALID_OPERATION on draw. Program in use.
+	 */
+	public static void spareSamplers(int program, String keep) {
+		int spare = 24;
+		try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+			java.nio.IntBuffer size = stack.mallocInt(1);
+			java.nio.IntBuffer type = stack.mallocInt(1);
+			for (int i = 0, n = glGetProgrami(program, GL46C.GL_ACTIVE_UNIFORMS); i < n; i++) {
+				String name = GL46C.glGetActiveUniform(program, i, size, type);
+				int location = glGetUniformLocation(program, name);
+				if (!name.equals(keep) && isSampler(type.get(0)) && GL46C.glGetUniformi(program, location) == 0) {
+					glUniform1i(location, spare++);
+				}
+			}
+		}
+	}
+
+	private static boolean isSampler(int type) {
+		return switch (type) {
+			case GL46C.GL_SAMPLER_1D, GL46C.GL_SAMPLER_2D, GL46C.GL_SAMPLER_3D, GL46C.GL_SAMPLER_CUBE, GL46C.GL_SAMPLER_2D_SHADOW, GL46C.GL_SAMPLER_2D_ARRAY,
+				 GL46C.GL_SAMPLER_BUFFER, GL46C.GL_INT_SAMPLER_BUFFER, GL46C.GL_UNSIGNED_INT_SAMPLER_BUFFER, GL46C.GL_INT_SAMPLER_2D,
+				 GL46C.GL_UNSIGNED_INT_SAMPLER_2D, GL46C.GL_SAMPLER_2D_MULTISAMPLE -> true;
+			default -> false;
+		};
 	}
 
 	@Override

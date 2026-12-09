@@ -24,9 +24,9 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * Armour drawn by GemRender instead of vanilla's armour model, per item.
  *
- * <p>A registered piece replaces the whole vanilla armour draw for its slot: material layers, trim and glint (glint
- * drawn by GemRender, {@link ArmorAppearance#glint}). The piece is drawn once per slot it is equipped in, posed from
- * the wearer's humanoid parts (rotation and pivot) and then {@link #rig()}.
+ * <p>A registered piece replaces the whole vanilla armour draw for its slot: material layers, trim and glint (drawn by
+ * GemRender: {@link ArmorAppearance#TRIM_SLOT}, {@link ArmorAppearance#glint}). The piece is drawn once per slot it is
+ * equipped in, posed from the wearer's humanoid parts (rotation and pivot) and then {@link #rig()}.
  */
 public final class ArmorAppearances {
     private static final Map<Item, ArmorAppearance> BY_ITEM = new ConcurrentHashMap<>();

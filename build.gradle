@@ -246,7 +246,12 @@ modding.with {
         }
 
         data {
-            data()
+            // 26.1 moddev: no data type (split client / server).
+            if (stonecutter.eval(mcVersion, '>=26.1')) {
+                clientData()
+            } else {
+                data()
+            }
             gameDirectory = rootProject.file(run_data_dir)
             programArguments.addAll '--mod', project.mod_id, '--all',
                     '--output', new File(repoRoot, 'src/generated/resources').absolutePath,

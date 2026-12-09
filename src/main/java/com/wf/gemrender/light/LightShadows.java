@@ -92,7 +92,7 @@ final class LightShadows {
         glUseProgram(program);
         glUniform1i(glGetUniformLocation(program, "_grs_occupancy"), LightOccupancy.UNIT);
         tileLightLocation = glGetUniformLocation(program, "_grs_tileLight");
-        glUseProgram(previous);
+        GlState.restoreProgram(previous);
 
         int previousUnit = TextureUnits.activate(UNIT);
         texture = glGenTextures();

@@ -268,8 +268,7 @@ public final class DirectSpike {
 					if (model == null) {
 						return;
 					}
-					org.joml.Vector4fc sphere = DIRECT_BLEND ? blendAssets(model).sphere() : model.model()
-							.boundingSphere();
+					org.joml.Vector4fc sphere = DIRECT_BLEND ? blendAssets(model).sphere() : posedSphere(model);
 					float radius = Math.max(0.001f, sphere.w());
 					float scale = 0.5f / radius;
 					pose.scale(scale, scale, scale);
@@ -328,6 +327,19 @@ public final class DirectSpike {
 		}
 		//?}
 		pose.popPose();
+	}
+
+	@Nullable
+	private static GemRenderGltfModel spheredModel;
+	private static final org.joml.Vector4f POSED_SPHERE = new org.joml.Vector4f();
+
+	/** Rest-pose skinned bounds: {@code model().boundingSphere()} is unposed mesh space (node transforms not applied). */
+	private static org.joml.Vector4fc posedSphere(GemRenderGltfModel model) {
+		if (spheredModel != model) {
+			model.bounds().evaluate(model.restPalette(), POSED_SPHERE);
+			spheredModel = model;
+		}
+		return POSED_SPHERE;
 	}
 
 	private static float unitScale() {

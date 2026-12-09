@@ -4,6 +4,7 @@ import com.wf.gemrender.gl.HeadlessGl;
 import com.wf.gemrender.gl.ShaderSources;
 import com.wf.gemrender.Ids;
 import org.joml.Matrix4f;
+import com.wf.gemrender.render.TextureUnits;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -323,6 +324,8 @@ class VolumeEffectsGlTest {
         private int slot;
 
         Draw() throws Exception {
+            // Singleton id from the previous test's (destroyed) context: binding it => GL_INVALID_OPERATION.
+            VolumeNoise.getInstance().delete();
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             for (int i = 0; i < outputs.length; i++) {
                 glBindTexture(GL_TEXTURE_2D, outputs[i]);
@@ -394,6 +397,9 @@ class VolumeEffectsGlTest {
             HeadlessGl.samplerUnit(program, "_gemrender_volumes", 0);
             HeadlessGl.samplerUnit(program, "flw_diffuseTex", 1);
             HeadlessGl.samplerUnit(program, "_gemrender_sceneDepth", 2);
+            VolumeNoise.getInstance().bind();
+            HeadlessGl.samplerUnit(program, "_gemrender_volumeNoise", TextureUnits.VOLUME_NOISE);
+            HeadlessGl.spareSamplers(program, "_gemrender_volumes");
             glActiveTexture(GL_TEXTURE2);
             glBindTexture(GL_TEXTURE_2D, scene);
             float[] depth = new float[SIZE * SIZE];

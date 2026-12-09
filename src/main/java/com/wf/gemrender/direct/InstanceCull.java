@@ -1,5 +1,6 @@
 package com.wf.gemrender.direct;
 
+import com.wf.gemrender.render.GlState;
 import com.wf.gemrender.gltf.MeshGeometry;
 import com.wf.gemrender.gltf.skin.BoneAttributeCodec;
 import com.wf.gemrender.gltf.skin.SkinnedBounds;
@@ -86,7 +87,7 @@ final class InstanceCull {
         int previous = glGetInteger(GL_CURRENT_PROGRAM);
         linked.use();
         glUniform1i(linked.uniform("_gemrender_bones"), boneUnit);
-        glUseProgram(previous);
+        GlState.restoreProgram(previous);
 
         int previousSsbo = glGetInteger(GL_SHADER_STORAGE_BUFFER_BINDING);
         visibleBuffer = glGenBuffers();

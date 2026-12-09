@@ -14,6 +14,10 @@ layout(location = 13) in vec4 _gr_color;
 layout(location = 14) in vec4 _gr_overlayUv;
 // (octTangent.x + (w < 0 ? 4 : 0), octTangent.y, midUv)
 layout(location = 15) in vec4 _gr_extras;
+// direct.vert's: slot UV -> atlas sprite; du == 0 => whole texture.
+uniform vec4 _gr_uvRegion;
+// Glint program (!= 0): UV = direct.vert's glint coordinate. int: Veil rejects bool uniforms.
+uniform int _gr_glintUv;
 
 vec4 _gr_gPosition;
 vec4 _gr_gNormal;
@@ -51,8 +55,10 @@ void _gr_guestVertex() {
     _gr_gNormal = vec4(normalize(linear * normal), 0.0);
     _gr_gTangent = vec4(normalize(linear * tangent), mirrored ? -1.0 : 1.0);
     _gr_gColor = _gr_color * _gr_unpackRgba8(_gr_extra.y);
-    _gr_gUv = vec4(_gr_uv + _gr_overlayUv.zw, 0.0, 1.0);
-    _gr_gMidUv = vec4(_gr_extras.zw + _gr_overlayUv.zw, 0.0, 1.0);
+    vec4 region = _gr_uvRegion.z == 0.0 ? vec4(0.0, 0.0, 1.0, 1.0) : _gr_uvRegion;
+    _gr_gUv = _gr_glintUv != 0 ? vec4(position.x + position.z, position.y, 0.0, 1.0)
+            : vec4(region.xy + (_gr_uv + _gr_overlayUv.zw) * region.zw, 0.0, 1.0);
+    _gr_gMidUv = vec4(region.xy + (_gr_extras.zw + _gr_overlayUv.zw) * region.zw, 0.0, 1.0);
     _gr_gOverlay = ivec4(ivec2(_gr_overlayUv.xy * 16.0), 0, 0);
     // Light < 0: emissive => full bright. Else ((l & 0xFFFF) + 8) / 256 per channel.
     _gr_gLight = vec4(_gr_light.x < 0.0 ? vec2(240.0) : _gr_light * 256.0 - 8.0, 0.0, 1.0);

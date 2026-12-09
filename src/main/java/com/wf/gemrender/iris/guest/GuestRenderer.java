@@ -15,13 +15,18 @@ import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL11C.GL_BLEND;
+import static org.lwjgl.opengl.GL11C.GL_EQUAL;
 import static org.lwjgl.opengl.GL11C.GL_LEQUAL;
+import static org.lwjgl.opengl.GL11C.GL_SRC_COLOR;
+import static org.lwjgl.opengl.GL11C.GL_ZERO;
 import static org.lwjgl.opengl.GL11C.GL_ONE;
 import static org.lwjgl.opengl.GL11C.GL_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.opengl.GL11C.GL_SRC_ALPHA;
@@ -30,6 +35,8 @@ import static org.lwjgl.opengl.GL14C.GL_FUNC_ADD;
 import static org.lwjgl.opengl.GL14C.GL_MAX;
 import static org.lwjgl.opengl.GL14C.glBlendEquation;
 import static org.lwjgl.opengl.GL14C.glBlendFuncSeparate;
+import static org.lwjgl.opengl.GL20C.glUniform1i;
+import static org.lwjgl.opengl.GL20C.glUniform4f;
 import static org.lwjgl.opengl.GL30C.GL_FRAMEBUFFER;
 
 /**
@@ -44,6 +51,41 @@ final class GuestRenderer {
     private static final PassState STATE = new PassState();
 
     private GuestRenderer() {
+    }
+
+    /** {@link DirectGuest#flushGlint}: vanilla glint state (added, depth equal, no depth write). */
+    static void flushGlint(IrisRenderingPipeline pipeline, List<? extends DirectGuest.Batch> batches,
+                           ResourceLocation texture, Matrix4f textureMatrix) {
+        GuestPrograms.track(pipeline);
+        GuestProgram program = GuestPrograms.get(pipeline, Role.GLINT, 0.0f, null);
+        if (program == null || batches.isEmpty()) {
+            return;
+        }
+        Frame frame = new Frame(new Matrix4f(RenderSystem.getModelViewMatrix()),
+                new Matrix4f(RenderSystem.getProjectionMatrix()), Minecraft.getInstance()
+                .getWindow());
+        STATE.saveDeep();
+        RenderSystem.setTextureMatrix(textureMatrix);
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthFunc(GL_EQUAL);
+        GlState.colorMask(true, true, true, true);
+        try {
+            for (DirectGuest.Batch batch : batches) {
+                GlState.enableBlend();
+                GlStateManager._blendFuncSeparate(GL_SRC_COLOR, GL_ONE, GL_ZERO, GL_ONE);
+                GlStateManager._depthMask(false);
+                cull(!batch.material()
+                        .doubleSided());
+                ExtendedShader shader = apply(program, batch, frame, texture, true);
+                batch.draw();
+                shader.clear();
+            }
+        } finally {
+            RenderSystem.resetTextureMatrix();
+            GlStateManager._depthFunc(GL_LEQUAL);
+            GlStateManager._depthMask(true);
+            STATE.restore();
+        }
     }
 
     static void flush(IrisRenderingPipeline pipeline, DirectPass pass, List<? extends DirectGuest.Batch> batches) {
@@ -127,7 +169,12 @@ final class GuestRenderer {
     }
 
     private static ExtendedShader apply(GuestProgram program, DirectGuest.Batch batch, Frame frame) {
-        RenderSystem.setShaderTexture(0, batch.texture());
+        return apply(program, batch, frame, batch.texture(), false);
+    }
+
+    private static ExtendedShader apply(GuestProgram program, DirectGuest.Batch batch, Frame frame,
+                                        ResourceLocation texture, boolean glint) {
+        RenderSystem.setShaderTexture(0, texture);
         ExtendedShader shader = program.shader();
         //? if >=1.21 {
         shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, frame.modelView(), frame.projection(), frame.window());
@@ -152,6 +199,14 @@ final class GuestRenderer {
         RenderSystem.setupShaderLights(shader);
         *///?}
         shader.apply();
+        glUniform1i(program.glintUv(), glint ? 1 : 0);
+        TextureAtlasSprite sprite = batch.sprite();
+        if (sprite == null) {
+            glUniform4f(program.uvRegion(), 0.0f, 0.0f, 1.0f, 1.0f);
+        } else {
+            glUniform4f(program.uvRegion(), sprite.getU0(), sprite.getV0(), sprite.getU1() - sprite.getU0(),
+                    sprite.getV1() - sprite.getV0());
+        }
         return shader;
     }
 
