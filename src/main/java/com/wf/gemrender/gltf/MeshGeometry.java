@@ -28,6 +28,8 @@ public final class MeshGeometry {
     private final int[] colors;
 
     private final Vector4fc boundingSphere;
+    /** Content hash at construction (loader thread); equal geometry => equal signature, {@link #sameAs} decides. */
+    private final long signature;
 
     private MeshGeometry(int vertexCount, float[] positions, float[] normals, float[] texCoords,
                          int[] indices, int[] packedJoints, float[] weightChannels, int[] morphSets,
@@ -42,6 +44,33 @@ public final class MeshGeometry {
         this.morphSets = morphSets;
         this.colors = colors;
         this.boundingSphere = computeBoundingSphere(positions, vertexCount);
+        this.signature = signature();
+    }
+
+    private long signature() {
+        long h = vertexCount;
+        for (int part : new int[]{Arrays.hashCode(positions), Arrays.hashCode(normals), Arrays.hashCode(texCoords),
+                Arrays.hashCode(indices), Arrays.hashCode(packedJoints), Arrays.hashCode(weightChannels),
+                Arrays.hashCode(morphSets), Arrays.hashCode(colors)}) {
+            h = (h ^ part) * 0x9E3779B97F4A7C15L;
+            h ^= h >>> 29;
+        }
+        return h;
+    }
+
+    /** {@link #sameAs} candidates share it. */
+    public long contentSignature() {
+        return signature;
+    }
+
+    /** Every per-vertex and index array equal: one uploaded copy serves both. */
+    public boolean sameAs(MeshGeometry other) {
+        return other == this || other.signature == signature && other.vertexCount == vertexCount
+                && Arrays.equals(other.indices, indices) && Arrays.equals(other.positions, positions)
+                && Arrays.equals(other.normals, normals) && Arrays.equals(other.texCoords, texCoords)
+                && Arrays.equals(other.packedJoints, packedJoints)
+                && Arrays.equals(other.weightChannels, weightChannels) && Arrays.equals(other.morphSets, morphSets)
+                && Arrays.equals(other.colors, colors);
     }
 
     public static MeshGeometry of(MeshPrimitiveModel primitive, VertexSkinning skinning, SpriteUv uv,

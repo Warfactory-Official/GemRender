@@ -82,6 +82,7 @@ class InstanceRingGlTest {
 	@CsvSource({ "true,true", "true,false", "false,true", "false,false" })
 	void everyDrawReadsItsOwnRecords(boolean persistent, boolean baseInstance) {
 		try (HeadlessGl gl = HeadlessGl.createOrSkip()) {
+			MeshArena.forget();
 			InstanceRing ring = new InstanceRing(STRIDE, 4, persistent, baseInstance, false);
 			ResidentMesh mesh = ResidentMesh.upload(triangle());
 			int program = program();

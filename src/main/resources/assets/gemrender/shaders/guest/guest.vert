@@ -43,7 +43,7 @@ vec3 _gr_octDecode(vec2 e) {
 void _gr_guestVertex() {
     vec3 position = _gr_position;
     vec3 normal = _gr_normal;
-    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_extra.x), uint(gl_VertexID), position, normal);
+    gemrender_applyMorph(_gemrender_bones, _gr_morphBase, int(_gr_extra.x & 0xFFu), _gr_extra.x >> 8u, position, normal);
 
     mat4 skin = gemrender_skinMatrix(_gr_boneBase, _gr_joints, _gr_weights);
     mat3 linear = mat3(_gr_pose) * mat3(skin);

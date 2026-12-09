@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.light.LightShaders;
 import com.wf.gemrender.render.BoneBuffer;
+import com.wf.gemrender.render.ComputeBindings;
 import com.wf.gemrender.texture.PaintArray;
 import com.wf.gemrender.render.MorphBuffer;
 import com.wf.gemrender.render.Vanilla;
@@ -16,6 +17,9 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL43C;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
 
 import java.io.IOException;
@@ -23,9 +27,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 import static org.lwjgl.opengl.GL20C.*;
+import static org.lwjgl.opengl.GL11C.glGetInteger;
 
 final class DirectProgram {
     private static final String VERSION = "#version 330 core\n";
+    private static final String MULTI_HEADER = "#version 460 core\n#define GR_MULTI\n";
 
     //? if lights {
     private static final String LIGHTS_DEFINE = "#define GEMRENDER_LIGHTS\n";
@@ -35,7 +41,11 @@ final class DirectProgram {
     private static final String LIGHTS_INCLUDE = "";
     *///?}
 
-    private static final DirectProgram INSTANCE = new DirectProgram();
+    private static final DirectProgram INSTANCE = new DirectProgram(false);
+    /** Per-draw data from {@link ComputeBindings#DIRECT_DRAWS} by {@code gl_DrawID}; {@link DirectTextures} arrays. */
+    private static final DirectProgram MULTI = new DirectProgram(true);
+
+    private final boolean multi;
 
     private int program;
 
@@ -57,15 +67,33 @@ final class DirectProgram {
     private int focusALoc;
     private int focusBLoc;
     private int focusCLoc;
+    private int drawBaseLoc;
 
     private boolean created;
     private boolean failed;
 
-    private DirectProgram() {
+    private DirectProgram(boolean multi) {
+        this.multi = multi;
     }
 
     static DirectProgram getInstance() {
         return INSTANCE;
+    }
+
+    static DirectProgram multi() {
+        return MULTI;
+    }
+
+    /** GL 4.6, vertex-stage SSBOs at {@link ComputeBindings#DIRECT_DRAWS} / {@code DIRECT_RECORDS}, 32 fragment units. */
+    static boolean multiSupported() {
+        GLCapabilities caps = GL.getCapabilities();
+        return caps.OpenGL46 && glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS) >= 32
+                && glGetInteger(GL43C.GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) >= 2
+                && glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS) > ComputeBindings.DIRECT_RECORDS;
+    }
+
+    boolean isMulti() {
+        return multi;
     }
 
     private static int link(String name, String vertexSource, String fragmentSource) {
@@ -123,9 +151,10 @@ final class DirectProgram {
             String skinning = resource(GemRender.MOD_ID, "flywheel/skin_lbs.glsl");
             String morph = resource(GemRender.MOD_ID, "flywheel/morph.glsl");
 
-            program = link("direct",
-                    VERSION + LIGHTS_DEFINE + skinning + morph + resource(GemRender.MOD_ID, "shaders/direct.vert"),
-                    VERSION + LIGHTS_INCLUDE + resource(GemRender.MOD_ID, "flywheel/paint_pack.glsl")
+            String header = multi ? MULTI_HEADER : VERSION;
+            program = link(multi ? "direct_multi" : "direct",
+                    header + LIGHTS_DEFINE + skinning + morph + resource(GemRender.MOD_ID, "shaders/direct.vert"),
+                    header + LIGHTS_INCLUDE + resource(GemRender.MOD_ID, "flywheel/paint_pack.glsl")
                             + include(resource(GemRender.MOD_ID, "flywheel/paint.glsl"))
                             + resource(GemRender.MOD_ID, "shaders/direct.frag"));
 
@@ -147,6 +176,7 @@ final class DirectProgram {
             focusALoc = glGetUniformLocation(program, "_gr_focusA");
             focusBLoc = glGetUniformLocation(program, "_gr_focusB");
             focusCLoc = glGetUniformLocation(program, "_gr_focusC");
+            drawBaseLoc = glGetUniformLocation(program, "_gr_drawBase");
 
             GlStateManager._glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "_gr_atlas"), DirectRenderer.UNIT_ATLAS);
@@ -159,17 +189,28 @@ final class DirectProgram {
                     .unit());
             glUniform1i(glGetUniformLocation(program, "_gemrender_morphs"), MorphBuffer.TEXTURE_UNIT);
             glUniform1i(glGetUniformLocation(program, "_gemrender_paint"), PaintArray.TEXTURE_UNIT);
+            if (multi) {
+                glUniform1i(drawBaseLoc, -1);
+                for (int i = 0; i < DirectTextures.ARRAYS; i++) {
+                    glUniform1i(glGetUniformLocation(program, "_gr_arrays[" + i + "]"), DirectTextures.unit(i));
+                }
+            }
             GlStateManager._glUseProgram(0);
             //? if lights {
             LightShaders.bindProgram(program);
             //?}
 
             created = true;
-            GemRender.LOGGER.info("Direct program linked; items, armour and held models will draw "
-                    + "instanced with GPU skinning");
+            GemRender.LOGGER.info(multi ? "Direct multi-draw program linked; runs of direct batches draw as one "
+                    + "indirect multi-draw" : "Direct program linked; items, armour and held "
+                    + "models will draw instanced with GPU skinning");
             return true;
         } catch (RuntimeException | IOException e) {
             failed = true;
+            if (multi) {
+                GemRender.LOGGER.error("Direct multi-draw program failed to build; one draw per batch instead", e);
+                return false;
+            }
             GemRender.LOGGER.error("Direct path disabled: its shaders failed to build. GemRender models "
                     + "will not draw as items, armour or in hand.", e);
             return false;
@@ -241,6 +282,14 @@ final class DirectProgram {
             glUniform4f(uvRegionLoc, sprite.getU0(), sprite.getV0(), sprite.getU1() - sprite.getU0(),
                     sprite.getV1() - sprite.getV0());
         }
+    }
+
+    /**
+     * Multi-draw: per-draw data from word {@code word} + 8 * {@code gl_DrawID} of {@link ComputeBindings#DIRECT_DRAWS};
+     * -1 => the {@link #alphaCutoff} / {@link #banded} uniforms. Texture slot and uv region: instance record.
+     */
+    void drawBase(int word) {
+        glUniform1i(drawBaseLoc, word);
     }
 
     void glintOff() {

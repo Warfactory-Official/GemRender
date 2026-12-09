@@ -13,7 +13,7 @@ import org.joml.Vector4f;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -38,8 +38,10 @@ class InstanceCullGlTest {
 			layout(location = 10) in uint bone;
 			layout(location = 11) in uint morph;
 			flat out uvec2 oIds;
+			out float oX;
 			void main() {
 			    oIds = uvec2(bone, morph);
+			    oX = position.x;
 			    gl_Position = vec4(position, 1.0);
 			}
 			""";
@@ -51,7 +53,7 @@ class InstanceCullGlTest {
 		assertThat(glGetShaderi(shader, GL_COMPILE_STATUS)).as(glGetShaderInfoLog(shader)).isEqualTo(GL_TRUE);
 		int program = glCreateProgram();
 		glAttachShader(program, shader);
-		glTransformFeedbackVaryings(program, new CharSequence[] { "oIds" }, GL_INTERLEAVED_ATTRIBS);
+		glTransformFeedbackVaryings(program, new CharSequence[] { "oIds", "oX" }, GL_INTERLEAVED_ATTRIBS);
 		glLinkProgram(program);
 		glDeleteShader(shader);
 		assertThat(glGetProgrami(program, GL_LINK_STATUS)).as(glGetProgramInfoLog(program)).isEqualTo(GL_TRUE);
@@ -59,7 +61,12 @@ class InstanceCullGlTest {
 	}
 
 	private static MeshGeometry triangle() {
-		return MeshGeometry.of(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+		return triangle(0.0f);
+	}
+
+	/** Vertex x in {@code x}, {@code x + 1}: tells meshes apart in the capture. */
+	private static MeshGeometry triangle(float x) {
+		return MeshGeometry.of(new float[] { x, 0, 0, x + 1, 0, 0, x, 1, 0 }, new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1 },
 				new float[] { 0, 0, 1, 0, 0, 1 }, new int[] { 0, 1, 2 }, VertexSkinning.rigid(3, 0),
 				SpriteUv.IDENTITY, 0);
 	}
@@ -152,12 +159,14 @@ class InstanceCullGlTest {
 	 * Random skinned instances in batches of 1..150 (several 64-lane chunks) over flushes of 1..5 batches through a
 	 * small culling ring (grows, wraps). GPU keep/cull = CPU box test wherever that is not within rounding of a
 	 * plane; any instance with a vertex inside the clip volume kept; each batch's survivors drawn in submit order.
-	 * Every fourth batch uncullable: copied whole, drawn direct from the mirror.
+	 * Every fourth batch uncullable: copied whole, drawn direct from the mirror. Batches alternate two arena meshes;
+	 * {@code multi}: each flush one {@code glMultiDrawElementsIndirect} over its table.
 	 */
-	@ParameterizedTest(name = "persistent={0}")
-	@ValueSource(booleans = { true, false })
-	void culledDrawsKeepExactlyTheVisibleInstancesInOrder(boolean persistent) {
+	@ParameterizedTest(name = "persistent={0} multi={1}")
+	@CsvSource({ "true,false", "false,false", "true,true", "false,true" })
+	void culledDrawsKeepExactlyTheVisibleInstancesInOrder(boolean persistent, boolean multi) {
 		try (HeadlessGl gl = HeadlessGl.createOrSkip()) {
+			MeshArena.forget();
 			assertThat(InstanceCull.available()).isTrue();
 			Random random = new Random(11);
 			MeshGeometry shape = skinned(random);
@@ -188,7 +197,7 @@ class InstanceCullGlTest {
 			Matrix4f viewProjection = new Matrix4f().perspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 100f);
 
 			InstanceRing ring = new InstanceRing(STRIDE, 64, persistent, true, true);
-			ResidentMesh mesh = ResidentMesh.upload(triangle());
+			ResidentMesh[] meshes = { ResidentMesh.upload(triangle(0.0f)), ResidentMesh.upload(triangle(10.0f)) };
 			int program = program();
 
 			List<int[]> batches = new ArrayList<>();
@@ -224,7 +233,7 @@ class InstanceCullGlTest {
 				}
 			}
 
-			int captureBytes = nextId * 3 * 8;
+			int captureBytes = nextId * 3 * 12;
 			int capture = glGenBuffers();
 			glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, capture);
 			glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, captureBytes, GL_STREAM_READ);
@@ -277,6 +286,8 @@ class InstanceCullGlTest {
 						MemoryUtil.memPutInt(entry + 8, firstBox);
 						MemoryUtil.memPutInt(entry + 12, culled(f) ? boxCount : 0);
 						MemoryUtil.memPutInt(entry + 16, 3);
+						MemoryUtil.memPutInt(entry + 20, meshes[f % 2].firstIndex());
+						MemoryUtil.memPutInt(entry + 24, meshes[f % 2].firstVertex());
 						instances += batch[1];
 					}
 					long tableByte = (long) ring.write(tableAddress, tableBytes) * STRIDE;
@@ -287,11 +298,18 @@ class InstanceCullGlTest {
 
 					glBindBuffer(GL_DRAW_INDIRECT_BUFFER, ring.mirror());
 					glResumeTransformFeedback();
-					for (int f = b; f < end; f++) {
-						if (culled(f)) {
-							mesh.drawCulled(ring, tableByte + (long) (f - b) * InstanceCull.ENTRY_BYTES);
-						} else {
-							mesh.drawMirror(ring, firsts[f - b], batches.get(f)[1]);
+					if (multi) {
+						MeshArena.direct()
+								.bind(true, ring.mirror(), ring.generation(), 0L);
+						glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, tableByte, entries,
+								InstanceCull.ENTRY_BYTES);
+					} else {
+						for (int f = b; f < end; f++) {
+							if (culled(f)) {
+								meshes[f % 2].drawCulled(ring, tableByte + (long) (f - b) * InstanceCull.ENTRY_BYTES);
+							} else {
+								meshes[f % 2].drawMirror(ring, firsts[f - b], batches.get(f)[1]);
+							}
 						}
 					}
 					glPauseTransformFeedback();
@@ -319,11 +337,14 @@ class InstanceCullGlTest {
 						int[] batch = batches.get(bi);
 						for (int i = 0; i < batch[1]; i++) {
 							int id = batch[0] + i;
-							boolean drawn = vertex < primitives * 3 && out.get(vertex * 2 + 1) == id;
+							boolean drawn = vertex < primitives * 3 && out.get(vertex * 3 + 1) == id;
 							if (drawn) {
+								float x0 = bi % 2 == 0 ? 0.0f : 10.0f;
 								for (int corner = 0; corner < 3; corner++) {
-									assertThat(out.get(vertex * 2)).isEqualTo(bases.get(id));
-									assertThat(out.get(vertex * 2 + 1)).as("survivors in submit order").isEqualTo(id);
+									assertThat(out.get(vertex * 3)).isEqualTo(bases.get(id));
+									assertThat(out.get(vertex * 3 + 1)).as("survivors in submit order").isEqualTo(id);
+									assertThat(Float.intBitsToFloat(out.get(vertex * 3 + 2))).as("batch %d's mesh", bi)
+											.isEqualTo(corner == 1 ? x0 + 1.0f : x0);
 									vertex++;
 								}
 								kept++;
@@ -360,7 +381,9 @@ class InstanceCullGlTest {
 				glDeleteProgram(program);
 				glDeleteTextures(boneTexture);
 				glDeleteBuffers(boneBuffer);
-				mesh.delete();
+				for (ResidentMesh mesh : meshes) {
+					mesh.delete();
+				}
 				ring.delete();
 				InstanceCull.delete();
 			}
@@ -370,6 +393,7 @@ class InstanceCullGlTest {
 	@Test
 	void freedBoxSpansAreReused() {
 		try (HeadlessGl gl = HeadlessGl.createOrSkip()) {
+			MeshArena.forget();
 			assertThat(InstanceCull.available()).isTrue();
 			try {
 				MeshGeometry shape = skinned(new Random(3));

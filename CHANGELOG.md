@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Direct path multi-draw: resident meshes share one vertex / index arena (one VAO, no switch per draw); GL 4.6 =>
+  each flush pile = `glMultiDrawElementsIndirect` runs over the GPU cull commands, per-draw material from an SSBO by
+  `gl_DrawID`. Resource textures of direct models load into GemRender-owned texture arrays (vanilla
+  `TextureManager` no longer loads them) so runs span textures. 1176 armour stands: 1176 draws -> ~92 calls,
+  armour frame cost 4-7 -> 2.7 ms (radeonsi).
+- Resident meshes deduplicated: equal geometry from separate models (reskins) shares one upload, matched by a
+  content signature computed at load. 1176 armour models -> 417 meshes.
+- Reskins instanced: parts sharing a mesh and material draw as one instanced batch, texture layer per instance
+  (multi-draw program reads instance records from an SSBO). 1176 armour stands: 1176 -> 492 sub-draws, flush CPU
+  0.27 -> 0.13 ms. Instance record 116 -> 136 bytes.
 - 0.2.0, breaking (`DirectRenderer`): every older `submit` overload, `submitSlots`, `submitEntity` and `EntityLook`
   deleted. Now `submit(model, clip, seconds, ...)`, `submit(model, blend, ...)`, `submitState(model, state, ...)`,
   `submitPalette(model, palette, morphBlock, ..., paint, reference, restPalette)`, all ending
@@ -36,7 +46,7 @@
 - Breaking: `ParticleEmitter.spawnDecal` returns the absolute slot written (-1 = none).
   `ParticleRegion` (camera-centred emitter set, ticked + reload-aware) and `DecalRing` (decals + support sweep).
 - `StaticMesh`: code-built resident one-node mesh for the direct path, per-vertex colour (`MeshGeometry` colours,
-  direct vertex attribute 5 = (morph set, RGBA8)).
+  direct vertex attribute 5 = (morph set | mesh-local vertex << 8, RGBA8)).
 - Compute passes restore SSBO ranges, full image bindings and copy-read / generic SSBO bindings they touch.
   `palette_compose.comp` bitwise equal to the CPU compose (non-unit quaternions differed). Direct cull boxes of
   released models reused.

@@ -19,6 +19,7 @@
     "VolumeSourcesMixin",
     "texture.NativeImageAccessor",
     "texture.TextureAtlasAccessor",
+    "texture.TextureManagerAccessor",
     "texture.NativeImageReadMixin"
   ]
 }

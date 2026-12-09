@@ -32,10 +32,11 @@ final class ResidentModels {
         }
 
         RESIDENT.put(model, resident);
-        GemRender.LOGGER.info("Direct path: uploaded {} mesh(es), now holding {} model(s) resident",
+        GemRender.LOGGER.info("Direct path: model with {} mesh(es) resident; {} model(s), {} distinct mesh(es)",
                 resident.parts()
                         .size(),
-                RESIDENT.size());
+                RESIDENT.size(), MeshArena.direct()
+                        .uniqueMeshes());
         return resident;
     }
 

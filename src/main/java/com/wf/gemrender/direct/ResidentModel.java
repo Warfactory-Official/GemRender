@@ -67,10 +67,13 @@ final class ResidentModel {
         }
     }
 
+    /** Unmorphed => the shared mesh's boxes (merged batches outlive a reskin's part); morphed => the model's. */
     private static Part part(GemRenderGltfModel model, MeshGeometry geometry, DirectMaterial material,
                              @Nullable String slot) {
-        long boxes = InstanceCull.available() ? InstanceCull.register(geometry, model.bounds()) : 0L;
-        return new Part(ResidentMesh.upload(geometry), material, slot, (int) (boxes >>> 32), (int) boxes);
+        ResidentMesh mesh = ResidentMesh.upload(geometry);
+        long boxes = !InstanceCull.available() ? 0L : mesh.morphed() ? InstanceCull.register(geometry, model.bounds())
+                : mesh.boxes();
+        return new Part(mesh, material, slot, (int) (boxes >>> 32), (int) boxes);
     }
 
     List<Part> parts() {
@@ -79,9 +82,12 @@ final class ResidentModel {
 
     void delete() {
         for (Part part : parts) {
+            if (part.mesh()
+                    .morphed()) {
+                InstanceCull.free(part.firstBox(), part.boxes());
+            }
             part.mesh()
                     .delete();
-            InstanceCull.free(part.firstBox(), part.boxes());
         }
         parts.clear();
     }

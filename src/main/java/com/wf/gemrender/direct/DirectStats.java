@@ -13,6 +13,7 @@ public final class DirectStats {
     private static final Map<DirectPass, Counters> PASSES = new EnumMap<>(DirectPass.class);
 
     private static long submitNanos;
+    private static long multiDraws;
     private static long submitStart;
 
     private DirectStats() {
@@ -52,6 +53,12 @@ public final class DirectStats {
         }
     }
 
+    static void multiDraw() {
+        if (ENABLED) {
+            multiDraws++;
+        }
+    }
+
     static void flushBegin(DirectPass pass) {
         if (ENABLED) {
             of(pass).timer.begin();
@@ -71,6 +78,7 @@ public final class DirectStats {
 
     public static void reset() {
         submitNanos = 0;
+        multiDraws = 0;
         BoneBuffer.direct()
                 .resetStats();
         InstanceRing.resetDirectStats();
@@ -113,7 +121,7 @@ public final class DirectStats {
                             counters.timer.meanCpuNanos() / 1000.0));
         }
 
-        out.append(String.format(Locale.ROOT, " submitTotal=%dus ", submitNanos / 1000))
+        out.append(String.format(Locale.ROOT, " multiDraws=%d submitTotal=%dus ", multiDraws, submitNanos / 1000))
                 .append(BoneBuffer.direct()
                         .stats())
                 .append(' ')

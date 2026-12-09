@@ -1021,6 +1021,13 @@ What none of that touches is the part worth keeping. `skin_lbs.glsl` and `morph.
 into this path's vertex shader from the same shipped files Flywheel `#include`s, so a machine in a
 hotbar is skinned by the code that skins it in the world, and neither can be quietly forked.
 
+### Textures on the direct path
+
+- GL 4.6: resource PNGs named by direct models (materials, `TextureSlots`) load into GemRender's own texture arrays;
+  `TextureManager` never loads them. A texture registered at that location before its first direct draw is bound
+  instead; one registered after it is not seen until a resource reload.
+- During a direct flush units 0-11 and 24-31 are GemRender's.
+
 ### Drawing an item
 
 Two pieces, both on your mod.

@@ -4,7 +4,7 @@
 // its DrawElementsIndirectCommand written over the batch's table entry there.
 layout(local_size_x = 64) in;
 
-const uint RECORD_WORDS = 29u;
+const uint RECORD_WORDS = 34u;
 const uint ENTRY_WORDS = 8u;
 
 layout(std430, binding = 15) readonly buffer Records {
@@ -26,7 +26,7 @@ layout(std430, binding = 18) buffer Visible {
 
 uniform samplerBuffer _gemrender_bones;
 uniform mat4 _gr_viewProjection;
-// Table entry: first instance, count, first box, boxes, index count, 0, 0, 0.
+// Table entry: first instance, count, first box, boxes, index count, first index, base vertex, 0.
 uniform uint _gr_table;
 uniform uint _gr_groupBase;
 uniform bool _gr_count;
@@ -127,8 +127,8 @@ void main() {
     if (lane == 0u) {
         culled[entry] = records[entry + 4u];
         culled[entry + 1u] = running;
-        culled[entry + 2u] = 0u;
-        culled[entry + 3u] = 0u;
+        culled[entry + 2u] = records[entry + 5u];
+        culled[entry + 3u] = records[entry + 6u];
         culled[entry + 4u] = first;
         if (_gr_count) {
             atomicAdd(visibleTotal, running);

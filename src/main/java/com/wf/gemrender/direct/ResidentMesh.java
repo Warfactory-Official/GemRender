@@ -2,55 +2,74 @@ package com.wf.gemrender.direct;
 
 import com.wf.gemrender.gltf.MeshGeometry;
 import com.wf.gemrender.gltf.skin.BoneAttributeCodec;
-import org.lwjgl.opengl.ARBInstancedArrays;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
-import static org.lwjgl.opengl.GL15C.*;
-import static org.lwjgl.opengl.GL20C.glEnableVertexAttribArray;
-import static org.lwjgl.opengl.GL20C.glVertexAttribPointer;
-import static org.lwjgl.opengl.GL30C.*;
-import static org.lwjgl.opengl.GL31C.glDrawElementsInstanced;
+import static org.lwjgl.opengl.GL11C.GL_TRIANGLES;
+import static org.lwjgl.opengl.GL11C.GL_UNSIGNED_INT;
+import static org.lwjgl.opengl.GL32C.glDrawElementsInstancedBaseVertex;
 import static org.lwjgl.opengl.GL40C.glDrawElementsIndirect;
-import static org.lwjgl.opengl.GL42C.glDrawElementsInstancedBaseInstance;
-import static org.lwjgl.opengl.GL33C.*;
-import static org.lwjgl.opengl.GL33C.GL_FLOAT;
-import static org.lwjgl.opengl.GL33C.GL_TRIANGLES;
-import static org.lwjgl.opengl.GL33C.GL_UNSIGNED_BYTE;
-import static org.lwjgl.opengl.GL33C.GL_UNSIGNED_INT;
+import static org.lwjgl.opengl.GL42C.glDrawElementsInstancedBaseVertexBaseInstance;
 
+/**
+ * One mesh's span of the {@link MeshArena}, shared by every part whose geometry is {@link MeshGeometry#sameAs} (reskins:
+ * same mesh, other texture); freed with its last user. Draws leave the arena VAO bound; callers restore theirs.
+ */
 final class ResidentMesh {
 
-    static final int INSTANCE_STRIDE = 116;
-    private static final int VERTEX_STRIDE = 52;
-    private static final int EXTRAS_LOCATION = 15;
+    /** 34 words: pose, bone / morph base, light, colour, overlay + uv offset, paint, texture slot, uv region. */
+    static final int INSTANCE_STRIDE = 136;
+    private static final int VERTEX_STRIDE = MeshArena.VERTEX_STRIDE;
     private final MeshGeometry geometry;
-    private final int vao;
-    private final int vertexBuffer;
-    private final int indexBuffer;
-
+    private final int firstVertex;
+    private final int vertexCount;
+    private final int firstIndex;
     private final int indexCount;
+    private boolean extras;
+    private int users = 1;
+    /** Any vertex in a morph set: cull boxes are the model's, not the mesh's => not merged across models. */
+    private final boolean morphed;
+    /** Unmorphed: {@link InstanceCull#register}ed once for every user, packed first << 32 | count; 0 = none yet. */
+    private long boxes;
+    private boolean boxesRegistered;
 
-    /** {@link InstanceRing#generation} the VAO's instance attributes point at; 0 = none. */
-    private int vaoRing;
-
-    private int guestVao;
-    private int guestRing;
-    private int extrasBuffer;
-
-    private ResidentMesh(MeshGeometry geometry, int vao, int vertexBuffer, int indexBuffer, int indexCount) {
+    private ResidentMesh(MeshGeometry geometry, int firstVertex, int vertexCount, int firstIndex, int indexCount) {
         this.geometry = geometry;
-        this.vao = vao;
-        this.vertexBuffer = vertexBuffer;
-        this.indexBuffer = indexBuffer;
+        this.firstVertex = firstVertex;
+        this.vertexCount = vertexCount;
+        this.firstIndex = firstIndex;
         this.indexCount = indexCount;
+        boolean any = false;
+        for (int v = 0; v < vertexCount && !any; v++) {
+            any = geometry.morphSet(v) != 0;
+        }
+        this.morphed = any;
     }
 
+    boolean morphed() {
+        return morphed;
+    }
+
+    /** Unmorphed mesh's cull boxes; {@link InstanceCull} available. */
+    long boxes() {
+        if (!boxesRegistered) {
+            boxes = InstanceCull.register(geometry, null);
+            boxesRegistered = true;
+        }
+        return boxes;
+    }
+
+    /** Resident copy of {@code geometry}: an equal one already uploaded, else a new span. Render thread. */
     static ResidentMesh upload(MeshGeometry geometry) {
+        ResidentMesh shared = MeshArena.direct()
+                .shared(geometry);
+        if (shared != null) {
+            shared.users++;
+            return shared;
+        }
         int vertexCount = geometry.vertexCount();
         int indexCount = geometry.indexCount();
 
@@ -80,7 +99,12 @@ final class ResidentMesh {
                 vertices.putFloat(base + 36, (packed & 0xFFFF) / 256.0f);
                 vertices.putFloat(base + 40, ((packed >>> 16) & 0xFFFF) / 256.0f);
 
-                vertices.putInt(base + 44, geometry.morphSet(v));
+                int morphSet = geometry.morphSet(v);
+                if (morphSet > 0xFF) {
+                    throw new IllegalArgumentException("morph set " + morphSet + " > 255");
+                }
+                // gl_VertexID includes the arena base vertex: mesh-local index carried here.
+                vertices.putInt(base + 44, morphSet == 0 ? 0 : morphSet | v << 8);
                 int argb = geometry.color(v);
                 vertices.put(base + 48, (byte) (argb >> 16));
                 vertices.put(base + 49, (byte) (argb >> 8));
@@ -92,91 +116,23 @@ final class ResidentMesh {
                 indices.put(i, geometry.index(i));
             }
 
-            int vertexBuffer = glGenBuffers();
-            glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-            glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
-
-            int indexBuffer = glGenBuffers();
-
-            int vao = glGenVertexArrays();
-            glBindVertexArray(vao);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices, GL_STATIC_DRAW);
-            vertexLayout(vertexBuffer);
-
-            glBindVertexArray(0);
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-            return new ResidentMesh(geometry, vao, vertexBuffer, indexBuffer, indexCount);
+            MeshArena arena = MeshArena.direct();
+            int firstVertex = arena.takeVertices(vertexCount);
+            int firstIndex = arena.takeIndices(indexCount);
+            arena.writeVertices(firstVertex, vertices);
+            arena.writeIndices(firstIndex, indices);
+            ResidentMesh mesh = new ResidentMesh(geometry, firstVertex, vertexCount, firstIndex, indexCount);
+            arena.share(geometry, mesh);
+            return mesh;
         } finally {
             MemoryUtil.memFree(vertices);
             MemoryUtil.memFree(indices);
         }
     }
 
-    /** VAO bound, its element buffer attached. */
-    private static void vertexLayout(int vertexBuffer) {
-        glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-        attribute(0, 3, GL_FLOAT, false, VERTEX_STRIDE, 0);
-        attribute(1, 3, GL_FLOAT, false, VERTEX_STRIDE, 12);
-        attribute(2, 2, GL_FLOAT, false, VERTEX_STRIDE, 24);
-        attribute(3, 4, GL_UNSIGNED_BYTE, true, VERTEX_STRIDE, 32);
-        attribute(4, 2, GL_FLOAT, false, VERTEX_STRIDE, 36);
-        // (morph set, RGBA8 colour)
-        glEnableVertexAttribArray(5);
-        glVertexAttribIPointer(5, 2, GL_UNSIGNED_INT, VERTEX_STRIDE, 44);
-    }
-
-    /** VAO bound; records from byte {@code base} of {@code buffer}. {@code paint} false: location 15 left alone. */
-    private static void instanceLayout(int buffer, long base, boolean paint) {
-        glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        for (int column = 0; column < 4; column++) {
-            attribute(6 + column, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + column * 16);
-            perInstance(6 + column);
-        }
-        integerAttribute(10, 1, INSTANCE_STRIDE, base + 64);
-        perInstance(10);
-        integerAttribute(11, 1, INSTANCE_STRIDE, base + 68);
-        perInstance(11);
-        attribute(12, 2, GL_FLOAT, false, INSTANCE_STRIDE, base + 72);
-        perInstance(12);
-        attribute(13, 4, GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, base + 80);
-        perInstance(13);
-        // 14 = (overlay, uvOffset), 15 = paint: 16 attributes is the GL minimum.
-        attribute(14, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + 84);
-        perInstance(14);
-        if (paint) {
-            attribute(15, 4, GL_FLOAT, false, INSTANCE_STRIDE, base + 100);
-            perInstance(15);
-        }
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-    }
-
-    /**
-     * Divisor 1. Core 3.3, else ARB_instanced_arrays: Minecraft asks for 3.2 core, and without FML's early window
-     * (Fabric, earlyWindowControl=false) NVIDIA returns exactly 3.2, where LWJGL never loads the core entry point.
-     */
-    private static void perInstance(int index) {
-        if (GL.getCapabilities().OpenGL33) {
-            glVertexAttribDivisor(index, 1);
-        } else {
-            ARBInstancedArrays.glVertexAttribDivisorARB(index, 1);
-        }
-    }
-
-    private static void attribute(int index, int size, int type, boolean normalized, int stride, long offset) {
-        glEnableVertexAttribArray(index);
-        glVertexAttribPointer(index, size, type, normalized, stride, offset);
-    }
-
-    private static void integerAttribute(int index, int size, int stride, long offset) {
-        glEnableVertexAttribArray(index);
-        glVertexAttribIPointer(index, size, GL_UNSIGNED_INT, stride, offset);
-    }
-
     /** {@code count} records from instance {@code first} of {@code ring}, written and committed. */
     void draw(InstanceRing ring, int first, int count) {
-        vaoRing = drawWith(ring, vao, vaoRing, true, first, count);
+        drawWith(ring, ring.buffer(), true, first, count);
     }
 
     /**
@@ -184,99 +140,77 @@ final class ResidentMesh {
      * of the bound {@code GL_DRAW_INDIRECT_BUFFER} (the mirror).
      */
     void drawCulled(InstanceRing ring, long command) {
-        glBindVertexArray(vao);
-        if (vaoRing != ring.generation()) {
-            instanceLayout(ring.mirror(), 0L, true);
-            vaoRing = ring.generation();
-        }
+        MeshArena.direct()
+                .bind(true, ring.mirror(), ring.generation(), 0L);
         glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, command);
-        glBindVertexArray(0);
     }
 
     /** Culling ring, batch below {@link InstanceCull#worth}: its records copied whole to the mirror. */
     void drawMirror(InstanceRing ring, int first, int count) {
-        glBindVertexArray(vao);
-        if (vaoRing != ring.generation()) {
-            instanceLayout(ring.mirror(), 0L, true);
-            vaoRing = ring.generation();
-        }
-        glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
-        glBindVertexArray(0);
+        drawWith(ring, ring.mirror(), true, first, count);
     }
 
     int indexCount() {
         return indexCount;
     }
 
-    /** Location 15 = {@link #extras} instead of paint. Built on first use. */
+    MeshGeometry geometry() {
+        return geometry;
+    }
+
+    int firstIndex() {
+        return firstIndex;
+    }
+
+    int firstVertex() {
+        return firstVertex;
+    }
+
+    /** Location 15 = {@link #extras} instead of paint. */
     void drawGuest(InstanceRing ring, int first, int count) {
-        if (guestVao == 0) {
-            createGuest();
-        }
-        guestRing = drawWith(ring, guestVao, guestRing, false, first, count);
+        guestExtras();
+        drawWith(ring, ring.buffer(), false, first, count);
     }
 
-    /** {@link #drawCulled} through the guest VAO. */
+    /** {@link #drawCulled} through the guest layout. */
     void drawGuestCulled(InstanceRing ring, long command) {
-        bindGuestMirror(ring);
+        guestExtras();
+        MeshArena.direct()
+                .bind(false, ring.mirror(), ring.generation(), 0L);
         glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, command);
-        glBindVertexArray(0);
     }
 
-    /** {@link #drawMirror} through the guest VAO. */
+    /** {@link #drawMirror} through the guest layout. */
     void drawGuestMirror(InstanceRing ring, int first, int count) {
-        bindGuestMirror(ring);
-        glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
-        glBindVertexArray(0);
+        guestExtras();
+        drawWith(ring, ring.mirror(), false, first, count);
     }
 
-    private void bindGuestMirror(InstanceRing ring) {
-        if (guestVao == 0) {
-            createGuest();
-        }
-        glBindVertexArray(guestVao);
-        if (guestRing != ring.generation()) {
-            instanceLayout(ring.mirror(), 0L, false);
-            guestRing = ring.generation();
-        }
-    }
-
-    /** Returns the ring generation {@code array} now points at. */
-    private int drawWith(InstanceRing ring, int array, int pointed, boolean paint, int first, int count) {
-        glBindVertexArray(array);
+    private void drawWith(InstanceRing ring, int instances, boolean paint, int first, int count) {
+        MeshArena arena = MeshArena.direct();
         if (ring.baseInstance()) {
-            if (pointed != ring.generation()) {
-                instanceLayout(ring.buffer(), 0L, paint);
-                pointed = ring.generation();
-            }
-            glDrawElementsInstancedBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count, first);
+            arena.bind(paint, instances, ring.generation(), 0L);
+            glDrawElementsInstancedBaseVertexBaseInstance(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT,
+                    (long) firstIndex * 4L, count, firstVertex, first);
         } else {
-            instanceLayout(ring.buffer(), (long) first * INSTANCE_STRIDE, paint);
-            pointed = 0;
-            glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count);
+            arena.bind(paint, instances, ring.generation(), (long) first * INSTANCE_STRIDE);
+            glDrawElementsInstancedBaseVertex(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, (long) firstIndex * 4L,
+                    count, firstVertex);
         }
-        glBindVertexArray(0);
-        return pointed;
     }
 
-    private void createGuest() {
-        FloatBuffer extras = extras(geometry);
-        try {
-            extrasBuffer = glGenBuffers();
-            glBindBuffer(GL_ARRAY_BUFFER, extrasBuffer);
-            glBufferData(GL_ARRAY_BUFFER, extras, GL_STATIC_DRAW);
-        } finally {
-            MemoryUtil.memFree(extras);
+    private void guestExtras() {
+        if (extras) {
+            return;
         }
-
-        guestVao = glGenVertexArrays();
-        glBindVertexArray(guestVao);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
-        vertexLayout(vertexBuffer);
-        glBindBuffer(GL_ARRAY_BUFFER, extrasBuffer);
-        attribute(EXTRAS_LOCATION, 4, GL_FLOAT, false, 16, 0);
-        glBindVertexArray(0);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        FloatBuffer data = extras(geometry);
+        try {
+            MeshArena.direct()
+                    .writeExtras(firstVertex, data);
+        } finally {
+            MemoryUtil.memFree(data);
+        }
+        extras = true;
     }
 
     /**
@@ -376,13 +310,16 @@ final class ResidentMesh {
         return out;
     }
 
+    /** One user gone; the last frees the span. */
     void delete() {
-        glDeleteVertexArrays(vao);
-        glDeleteBuffers(vertexBuffer);
-        glDeleteBuffers(indexBuffer);
-        if (guestVao != 0) {
-            glDeleteVertexArrays(guestVao);
-            glDeleteBuffers(extrasBuffer);
+        if (--users > 0) {
+            return;
         }
+        if (boxesRegistered) {
+            InstanceCull.free((int) (boxes >>> 32), (int) boxes);
+        }
+        MeshArena arena = MeshArena.direct();
+        arena.unshare(geometry, this);
+        arena.free(firstVertex, vertexCount, firstIndex, indexCount);
     }
 }

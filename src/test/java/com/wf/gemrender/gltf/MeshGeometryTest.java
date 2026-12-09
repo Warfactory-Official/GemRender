@@ -211,4 +211,20 @@ class MeshGeometryTest {
 		assertThat(SpriteUv.IDENTITY.v(0.37f)).isEqualTo(0.37f);
 		assertThat(SpriteUv.IDENTITY.isIdentity()).isTrue();
 	}
+
+	/** Separate imports of one mesh: equal signature, {@code sameAs}; one changed UV: not. */
+	@Test
+	void signatureMatchesEqualContentOnly() {
+		float[] uvs = { 0, 0, 1, 0, 0, 1 };
+		MeshGeometry a = MeshGeometry.of(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, null, uvs.clone(),
+				new int[] { 0, 1, 2 }, com.wf.gemrender.gltf.skin.VertexSkinning.rigid(3, 0), SpriteUv.IDENTITY, 0);
+		MeshGeometry b = MeshGeometry.of(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, null, uvs.clone(),
+				new int[] { 0, 1, 2 }, com.wf.gemrender.gltf.skin.VertexSkinning.rigid(3, 0), SpriteUv.IDENTITY, 0);
+		uvs[5] = 0.5f;
+		MeshGeometry c = MeshGeometry.of(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, null, uvs,
+				new int[] { 0, 1, 2 }, com.wf.gemrender.gltf.skin.VertexSkinning.rigid(3, 0), SpriteUv.IDENTITY, 0);
+		assertThat(a.contentSignature()).isEqualTo(b.contentSignature());
+		assertThat(a.sameAs(b)).isTrue();
+		assertThat(a.sameAs(c)).isFalse();
+	}
 }

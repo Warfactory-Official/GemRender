@@ -5,9 +5,49 @@ uniform sampler2D _gr_overlayTex;
 uniform vec3 _gr_light0;
 uniform vec3 _gr_light1;
 
+#ifdef GR_MULTI
+// Array 0 => the atlas unit (texture not in a GemRender array).
+flat in int _gr_array;
+flat in float _gr_layer;
+flat in float _gr_cutoff;
+// Sheet bands: base, surface, emissive (rgb = emission, a = paint coverage).
+flat in int _gr_band;
+uniform sampler2DArray _gr_arrays[16];
+
+// Constant indices: valid whether or not the array index is dynamically uniform.
+vec4 _gr_sampleAtlas(vec2 uv) {
+    vec3 at = vec3(uv, _gr_layer);
+    switch (_gr_array) {
+        case 1: return texture(_gr_arrays[0], at);
+        case 2: return texture(_gr_arrays[1], at);
+        case 3: return texture(_gr_arrays[2], at);
+        case 4: return texture(_gr_arrays[3], at);
+        case 5: return texture(_gr_arrays[4], at);
+        case 6: return texture(_gr_arrays[5], at);
+        case 7: return texture(_gr_arrays[6], at);
+        case 8: return texture(_gr_arrays[7], at);
+        case 9: return texture(_gr_arrays[8], at);
+        case 10: return texture(_gr_arrays[9], at);
+        case 11: return texture(_gr_arrays[10], at);
+        case 12: return texture(_gr_arrays[11], at);
+        case 13: return texture(_gr_arrays[12], at);
+        case 14: return texture(_gr_arrays[13], at);
+        case 15: return texture(_gr_arrays[14], at);
+        case 16: return texture(_gr_arrays[15], at);
+        default: return texture(_gr_atlas, uv);
+    }
+}
+#define GR_ATLAS(uv) _gr_sampleAtlas(uv)
+#define GR_CUTOFF _gr_cutoff
+#define GR_BANDED (_gr_band != 0)
+#else
 uniform float _gr_alphaCutoff;
 // Sheet bands: base, surface, emissive (rgb = emission, a = paint coverage).
 uniform bool _gr_banded;
+#define GR_ATLAS(uv) texture(_gr_atlas, uv)
+#define GR_CUTOFF _gr_alphaCutoff
+#define GR_BANDED _gr_banded
+#endif
 
 // Blended parts of the level pass: tested against the depth taken before translucent terrain (water writes depth).
 uniform bool _gr_sceneTest;
@@ -60,7 +100,7 @@ void main() {
 #endif
     bool masked = _gr_lightCoord.x < GR_MASKED_BELOW;
     vec2 lightCoord = masked ? _gr_lightCoord + vec2(GR_MASKED_OFFSET, 0.0) : _gr_lightCoord;
-    vec4 colour = texture(_gr_atlas, _gr_texCoord) * _gr_tint;
+    vec4 colour = GR_ATLAS(_gr_texCoord) * _gr_tint;
     float glow = 0.0;
     if (masked) {
         glow = colour.a;
@@ -68,13 +108,13 @@ void main() {
     }
     if (_gr_paintLayer >= 0) {
         vec4 paint = gemrender_paint(_gr_paintLayer, _gr_paintCoord,
-                texture(_gr_atlas, _gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).a);
+                GR_ATLAS(_gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).a);
         vec3 reference = gemrender_unpackPaint(_gr_paintReference).rgb;
         vec3 repainted = min(vec3(1.0), colour.rgb * paint.rgb / max(reference, vec3(1.0 / 255.0)));
         colour.rgb = mix(colour.rgb, repainted, paint.a);
     }
 
-    if (colour.a <= _gr_alphaCutoff) {
+    if (colour.a <= GR_CUTOFF) {
         discard;
     }
     if (_gr_outline) {
@@ -101,7 +141,7 @@ void main() {
 
     vec3 lit = colour.rgb;
     float rearMask = 0.0;
-    vec3 emission = _gr_banded ? texture(_gr_atlas, _gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).rgb : vec3(0.0);
+    vec3 emission = GR_BANDED ? GR_ATLAS(_gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).rgb : vec3(0.0);
     // Emissive: light coord < 0.
     if (lightCoord.x >= 0.0) {
         float light0 = max(0.0, dot(normalize(_gr_light0), _gr_shadeNormal));

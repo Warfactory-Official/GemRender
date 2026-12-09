@@ -30,6 +30,9 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.util.*;
 
+import org.lwjgl.opengl.GL43C;
+import com.wf.gemrender.render.ComputeBindings;
+
 import static org.lwjgl.opengl.GL11C.*;
 import static org.lwjgl.opengl.GL20C.GL_CURRENT_PROGRAM;
 import static org.lwjgl.opengl.GL30C.GL_VERTEX_ARRAY_BINDING;
@@ -274,42 +277,52 @@ public final class DirectRenderer {
     private static void enqueue(DirectPass queued, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
                                 int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
                                 TextureSlots slots, DrawLook look) {
+        // Guest pipelines bind one texture per batch: no merged batches for a pass a pack draws.
+        boolean merge = multiReady() && (queued == DirectPass.GUI || guest == null || !guest.active());
         if (look.body()) {
             enqueue(queue(queued), resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase,
-                    slots, look.slotsOnly(), look.translucent());
+                    slots, look.slotsOnly(), look.translucent(), merge);
         }
         if (look.outlined() && queued == DirectPass.LEVEL && levelOutlines()) {
             enqueue(frame().outlineCopies, resident, pose, slot, light, overlay, 0xFF000000 | look.outline(), variant, paint,
-                    reference, restBase, slots, look.slotsOnly(), false);
+                    reference, restBase, slots, look.slotsOnly(), false, merge);
         }
         if (look.body() && look.glint() != DrawLook.Glint.NONE) {
             enqueue(queue(queued).glints(look.glint() == DrawLook.Glint.ITEM), resident, pose, slot, light, overlay,
-                    argb, variant, paint, reference, restBase, slots, look.slotsOnly(), false);
+                    argb, variant, paint, reference, restBase, slots, look.slotsOnly(), false, merge);
         }
     }
 
     private static void enqueue(PassQueue queue, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
                                 int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
-                                TextureSlots slots, boolean slotsOnly, boolean translucent) {
+                                TextureSlots slots, boolean slotsOnly, boolean translucent, boolean merge) {
         for (ResidentModel.Part part : resident.parts()) {
             if (slotsOnly && part.slot() == null) {
                 continue;
             }
-            Batch batch;
             int partLight = light;
-            if (part.slot() == null) {
-                batch = queue.batch(part, null, null, translucent);
-            } else {
-                TextureAtlasSprite sprite = slots.sprite(part.slot());
-                ResourceLocation texture = sprite != null ? sprite.atlasLocation() : slots.texture(part.slot());
+            TextureAtlasSprite sprite = null;
+            ResourceLocation texture = null;
+            if (part.slot() != null) {
+                sprite = slots.sprite(part.slot());
+                texture = sprite != null ? sprite.atlasLocation() : slots.texture(part.slot());
                 if (texture == null) {
                     continue;
                 }
-                batch = queue.batch(part, texture, sprite, translucent);
                 partLight = slots.emissive(part.slot()) ? EMISSIVE : slots.emissionMask(part.slot()) ? light | MASKED : light;
             }
-            write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase);
+            int textureSlot = textureSlot(texture != null ? texture : part.material()
+                    .texture());
+            Batch batch = merge && textureSlot != 0 && !part.mesh()
+                    .morphed() ? queue.merged(part, translucent) : queue.batch(part, texture, sprite, translucent);
+            write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase,
+                    textureSlot, sprite);
         }
+    }
+
+    /** {@link DirectTextures#slot} when the multi program draws; 0 otherwise. */
+    private static int textureSlot(ResourceLocation texture) {
+        return multiReady() ? DirectTextures.slot(texture) : 0;
     }
 
     private static PaletteSlot stage(GemRenderGltfModel model, Matrix4f[] palette,
@@ -358,14 +371,23 @@ public final class DirectRenderer {
     }
 
     private static void write(Batch batch, int offset, Matrix4f pose, PaletteSlot slot, int light,
-                              int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase) {
-        ByteBuffer buffer = batch.instances;
-        long address = MemoryUtil.memAddress(buffer) + offset;
+                              int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
+                              int textureSlot, @Nullable TextureAtlasSprite sprite) {
+        record(MemoryUtil.memAddress(batch.instances) + offset, pose, slot.boneBase(), slot.morphBase(), light,
+                overlay, argb, variant.u(), variant.v(), paint.layer(), paint.tilesPerBlock(), reference, restBase,
+                textureSlot, sprite == null ? 0.0f : sprite.getU0(), sprite == null ? 0.0f : sprite.getV0(),
+                sprite == null ? 1.0f : sprite.getU1() - sprite.getU0(),
+                sprite == null ? 1.0f : sprite.getV1() - sprite.getV0());
+    }
 
+    /** One {@link ResidentMesh#INSTANCE_STRIDE} record at {@code address}; {@code direct.vert} reads this layout. */
+    static void record(long address, Matrix4f pose, int boneBase, int morphBase, int light, int overlay, int argb,
+                       float uOffset, float vOffset, float paintLayer, float paintTiles, int reference, int restBase,
+                       int textureSlot, float u0, float v0, float du, float dv) {
         pose.getToAddress(address);
 
-        MemoryUtil.memPutInt(address + 64, slot.boneBase());
-        MemoryUtil.memPutInt(address + 68, slot.morphBase());
+        MemoryUtil.memPutInt(address + 64, boneBase);
+        MemoryUtil.memPutInt(address + 68, morphBase);
 
         if (light == EMISSIVE) {
             MemoryUtil.memPutFloat(address + 72, -1.0f);
@@ -384,14 +406,21 @@ public final class DirectRenderer {
         MemoryUtil.memPutFloat(address + 84, ((overlay & 0xFFFF) + 0.5f) / 16.0f);
         MemoryUtil.memPutFloat(address + 88, ((overlay >>> 16 & 0xFFFF) + 0.5f) / 16.0f);
 
-        MemoryUtil.memPutFloat(address + 92, variant.u());
-        MemoryUtil.memPutFloat(address + 96, variant.v());
+        MemoryUtil.memPutFloat(address + 92, uOffset);
+        MemoryUtil.memPutFloat(address + 96, vOffset);
 
         // reference, restBase < 2^24: exact as floats.
-        MemoryUtil.memPutFloat(address + 100, paint.layer());
-        MemoryUtil.memPutFloat(address + 104, paint.tilesPerBlock());
+        MemoryUtil.memPutFloat(address + 100, paintLayer);
+        MemoryUtil.memPutFloat(address + 104, paintTiles);
         MemoryUtil.memPutFloat(address + 108, reference);
         MemoryUtil.memPutFloat(address + 112, restBase);
+
+        // Multi program only: texture slot, slot UV 0..1 -> sprite rectangle.
+        MemoryUtil.memPutInt(address + 116, textureSlot);
+        MemoryUtil.memPutFloat(address + 120, u0);
+        MemoryUtil.memPutFloat(address + 124, v0);
+        MemoryUtil.memPutFloat(address + 128, du);
+        MemoryUtil.memPutFloat(address + 132, dv);
     }
 
     private static DirectPass queueFor(DirectPass pass) {
@@ -514,7 +543,7 @@ public final class DirectRenderer {
             itemGlints = null;
         }
 
-        DirectProgram program = DirectProgram.getInstance();
+        DirectProgram program = program();
         if (!program.ensureCreated()) {
             queue.reset();
             outlineCopies.reset();
@@ -557,7 +586,12 @@ public final class DirectRenderer {
                 STAGED[stagedCount++] = itemGlints;
             }
             STAGED[stagedCount++] = queue;
-            stageInstances(projection.mul(modelView, new Matrix4f()));
+            stageInstances(projection.mul(modelView, new Matrix4f()), program.isMulti());
+            if (program.isMulti()) {
+                DirectTextures.bind();
+                GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, ComputeBindings.DIRECT_DRAWS, ring.buffer());
+                GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, ComputeBindings.DIRECT_RECORDS, ring.mirror());
+            }
             if (ring.cull()) {
                 glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
             }
@@ -640,7 +674,7 @@ public final class DirectRenderer {
             if (batch.count == 0 || !batch.blended()) {
                 continue;
             }
-            Batch held = frame.held.batch(batch.part, batch.texture, batch.sprite, batch.translucent);
+            Batch held = frame.held.like(batch);
             long from = MemoryUtil.memAddress(batch.instances);
             for (int i = 0; i < batch.count; i++) {
                 int to = held.reserve();
@@ -664,7 +698,7 @@ public final class DirectRenderer {
             if (held.count == 0) {
                 continue;
             }
-            Batch batch = queue.batch(held.part, held.texture, held.sprite, held.translucent);
+            Batch batch = queue.like(held);
             long from = MemoryUtil.memAddress(held.instances);
             for (int i = 0; i < held.count; i++) {
                 int to = batch.reserve();
@@ -707,7 +741,7 @@ public final class DirectRenderer {
             if (itemGlints != null) {
                 STAGED[stagedCount++] = itemGlints;
             }
-            stageInstances(guest.viewProjection(GUEST_VIEW_PROJECTION));
+            stageInstances(guest.viewProjection(GUEST_VIEW_PROJECTION), false);
             if (ring.cull()) {
                 glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
             }
@@ -742,7 +776,7 @@ public final class DirectRenderer {
      * Every non-empty batch of {@link #STAGED} into one ring reservation; guest batches may draw several times from
      * it. {@code viewProjection} non-null on a culling ring: batch table after the records, culled into the mirror.
      */
-    private static void stageInstances(@Nullable Matrix4f viewProjection) {
+    private static void stageInstances(@Nullable Matrix4f viewProjection, boolean multi) {
         int instances = 0;
         int batches = 0;
         for (int i = 0; i < stagedCount; i++) {
@@ -754,6 +788,10 @@ public final class DirectRenderer {
         boolean cull = viewProjection != null && ring.cull();
         if (cull) {
             bytes += tableBytes(batches);
+        }
+        multi &= cull;
+        if (multi) {
+            bytes += recordBytes(batches * DRAW_BYTES);
         }
         ring.begin(bytes);
         for (int i = 0; i < stagedCount; i++) {
@@ -768,11 +806,23 @@ public final class DirectRenderer {
             long table = MemoryUtil.memAddress(TABLE);
             int entry = 0;
             for (int i = 0; i < stagedCount; i++) {
-                entry = STAGED[i].table(table, entry);
+                entry = STAGED[i].table(table, entry, multi);
             }
             long tableByte = (long) ring.write(table, tableBytes) * ResidentMesh.INSTANCE_STRIDE;
             for (int i = 0; i < stagedCount; i++) {
                 STAGED[i].commands(tableByte);
+            }
+            if (multi) {
+                int dataBytes = recordBytes(batches * DRAW_BYTES);
+                if (DRAWS.capacity() < dataBytes) {
+                    MemoryUtil.memFree(DRAWS);
+                    DRAWS = MemoryUtil.memAlloc(Math.max(dataBytes, DRAWS.capacity() * 2));
+                }
+                long draws = MemoryUtil.memAddress(DRAWS);
+                for (int i = 0; i < stagedCount; i++) {
+                    STAGED[i].drawData(draws);
+                }
+                drawWord = (int) ((long) ring.write(draws, dataBytes) * ResidentMesh.INSTANCE_STRIDE / 4L);
             }
             ring.commit();
             InstanceCull.dispatch(ring, (int) tableByte, batches, instances, viewProjection);
@@ -783,8 +833,34 @@ public final class DirectRenderer {
 
     /** Whole records: the next flush's records stay stride-aligned. */
     private static int tableBytes(int batches) {
+        return recordBytes(batches * InstanceCull.ENTRY_BYTES);
+    }
+
+    private static int recordBytes(int bytes) {
         int stride = ResidentMesh.INSTANCE_STRIDE;
-        return (batches * InstanceCull.ENTRY_BYTES + stride - 1) / stride * stride;
+        return (bytes + stride - 1) / stride * stride;
+    }
+
+    /** Per-draw entry of the multi program, parallel to the cull table: alpha cutoff, banded. */
+    private static final int DRAW_BYTES = 8;
+    private static ByteBuffer DRAWS = MemoryUtil.memAlloc(64 * DRAW_BYTES);
+    /** This flush's per-draw entries: first word in the ring buffer. */
+    private static int drawWord;
+    /** 0 unknown, 1 supported, -1 not. */
+    private static int multiSupport;
+
+    /** Multi-draw program on a culling ring (indirect commands for every batch) when it builds, else the instanced one. */
+    private static DirectProgram program() {
+        return multiReady() ? DirectProgram.multi() : DirectProgram.getInstance();
+    }
+
+    private static boolean multiReady() {
+        if (multiSupport == 0) {
+            multiSupport = DirectProgram.multiSupported() ? 1 : -1;
+        }
+        return multiSupport > 0 && InstanceRing.direct()
+                .cull() && DirectProgram.multi()
+                .ensureCreated();
     }
 
     private static ByteBuffer TABLE = MemoryUtil.memAlloc(64 * InstanceCull.ENTRY_BYTES);
@@ -833,7 +909,7 @@ public final class DirectRenderer {
                 }
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
                 program.banded(material.banded());
-                DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                bindTexture(program, batch);
                 program.uvRegion(batch.sprite);
                 drawBatch(batch);
             }
@@ -895,7 +971,7 @@ public final class DirectRenderer {
                 }
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
                 program.banded(material.banded());
-                DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+                bindTexture(program, batch);
                 program.uvRegion(batch.sprite);
                 drawBatch(batch);
                 drawsLastFlush++;
@@ -914,6 +990,10 @@ public final class DirectRenderer {
         }
         program.sceneTest(blended && sceneTest);
         program.opaquePass(HandLayer.active() && !blended);
+        if (program.isMulti()) {
+            multiPile(queue, program, blended, sceneTest);
+            return;
+        }
         for (Batch batch : queue.order) {
             if (batch.count == 0 || batch.blended() != blended) {
                 continue;
@@ -951,6 +1031,80 @@ public final class DirectRenderer {
             drawsLastFlush++;
             instancesLastFlush += batch.count;
         }
+    }
+
+    /**
+     * {@link #drawPile} as {@code glMultiDrawElementsIndirect} runs over the cull table's commands: a run = table-adjacent
+     * batches of one face-cull state, all in {@link DirectTextures} arrays or all one bound texture. Per-draw slot /
+     * cutoff / banded / region from {@link #drawWord}.
+     */
+    private static void multiPile(PassQueue queue, DirectProgram program, boolean blended, boolean sceneTest) {
+        if (blended) {
+            GlState.enableBlend();
+            GlStateManager._blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            GlStateManager._depthMask(false);
+            if (sceneTest) {
+                GlStateManager._disableDepthTest();
+            }
+        } else {
+            GlState.disableBlend();
+            GlStateManager._depthMask(true);
+        }
+        InstanceRing ring = InstanceRing.direct();
+        MeshArena.direct()
+                .bind(true, ring.mirror(), ring.generation(), 0L);
+        Batch head = null;
+        int run = 0;
+        for (Batch batch : queue.drawOrder) {
+            if (batch.blended() != blended) {
+                multiRun(program, head, run);
+                head = null;
+                run = 0;
+                continue;
+            }
+            if (head != null && (batch.command != head.command + (long) run * InstanceCull.ENTRY_BYTES
+                    || batch.part.material()
+                    .doubleSided() != head.part.material()
+                    .doubleSided() || batch.bound() != head.bound() || batch.bound() && !batch.texture()
+                    .equals(head.texture()))) {
+                multiRun(program, head, run);
+                head = null;
+                run = 0;
+            }
+            if (head == null) {
+                head = batch;
+            }
+            run++;
+            instancesLastFlush += batch.count;
+        }
+        multiRun(program, head, run);
+        program.drawBase(-1);
+    }
+
+    /** Per-batch draw's texture: multi program samples array textures by the instance record. */
+    private static void bindTexture(DirectProgram program, Batch batch) {
+        if (!program.isMulti() || batch.bound()) {
+            DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture());
+        }
+    }
+
+    private static void multiRun(DirectProgram program, @Nullable Batch head, int run) {
+        if (head == null) {
+            return;
+        }
+        if (head.part.material()
+                .doubleSided()) {
+            GlStateManager._disableCull();
+        } else {
+            GlStateManager._enableCull();
+        }
+        if (head.bound()) {
+            DirectVanilla.bindTexture(UNIT_ATLAS, head.texture());
+        }
+        program.drawBase(drawWord + head.entry * (DRAW_BYTES / 4));
+        GL43C.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, head.command, run, InstanceCull.ENTRY_BYTES);
+        drawsLastFlush += run;
+        DirectStats.multiDraw();
     }
 
     static void freeAll() {
@@ -993,14 +1147,30 @@ public final class DirectRenderer {
         private long command;
         /** {@link InstanceCull#worth}: culled, count from {@link #command}; else copied whole. */
         private boolean indirect;
+        /** Cull table entry index this flush. */
+        private int entry;
+        /**
+         * Multi program: {@link DirectTextures#slot} of {@link #texture()} (in every record); 0 => bound per run.
+         * {@link #merged}: per record.
+         */
+        private final int slot;
+        /** Reskins: every part of this mesh + material, texture per record; {@link #part} = the first. */
+        private final boolean merged;
 
         Batch(ResidentModel.Part part, @Nullable ResourceLocation texture, @Nullable TextureAtlasSprite sprite,
-              boolean translucent) {
+              boolean translucent, int slot, boolean merged) {
             this.part = part;
             this.texture = texture;
             this.sprite = sprite;
             this.translucent = translucent;
+            this.slot = slot;
+            this.merged = merged;
             this.instances = MemoryUtil.memAlloc(16 * ResidentMesh.INSTANCE_STRIDE);
+        }
+
+        /** Multi program: texture bound per run (not in a {@link DirectTextures} array). */
+        boolean bound() {
+            return !merged && slot == 0;
         }
 
         int reserve() {
@@ -1073,7 +1243,11 @@ public final class DirectRenderer {
         private final Map<ResidentModel.Part, Batch> translucentBatches = new IdentityHashMap<>();
         private final Map<SlotKey, Batch> slotBatches = new HashMap<>();
         private final SlotKey probe = new SlotKey();
+        private final Map<MergeKey, Batch> mergedBatches = new HashMap<>();
+        private final MergeKey mergeProbe = new MergeKey();
         private final List<Batch> order = new ArrayList<>();
+        /** This flush's cull table order: {@link #arrange}. */
+        private final List<Batch> drawOrder = new ArrayList<>();
 
         private final Map<PaletteKey, PaletteSlot> palettes = new HashMap<>();
 
@@ -1113,7 +1287,8 @@ public final class DirectRenderer {
                 Map<ResidentModel.Part, Batch> byPart = translucent ? translucentBatches : batches;
                 Batch batch = byPart.get(part);
                 if (batch == null) {
-                    batch = new Batch(part, null, null, translucent);
+                    batch = new Batch(part, null, null, translucent, textureSlot(part.material()
+                            .texture()), false);
                     byPart.put(part, batch);
                     order.add(batch);
                 }
@@ -1121,11 +1296,28 @@ public final class DirectRenderer {
             }
             Batch batch = slotBatches.get(probe.set(part, texture, sprite, translucent));
             if (batch == null) {
-                batch = new Batch(part, texture, sprite, translucent);
+                batch = new Batch(part, texture, sprite, translucent, textureSlot(texture), false);
                 slotBatches.put(new SlotKey().set(part, texture, sprite, translucent), batch);
                 order.add(batch);
             }
             return batch;
+        }
+
+        /** Batch of every part sharing {@code part}'s mesh and material (texture aside): one instanced draw. */
+        Batch merged(ResidentModel.Part part, boolean translucent) {
+            Batch batch = mergedBatches.get(mergeProbe.set(part, translucent));
+            if (batch == null) {
+                batch = new Batch(part, null, null, translucent, 0, true);
+                mergedBatches.put(new MergeKey().set(part, translucent), batch);
+                order.add(batch);
+            }
+            return batch;
+        }
+
+        /** {@code queue}'s batch with {@code other}'s key. */
+        Batch like(Batch other) {
+            return other.merged ? merged(other.part, other.translucent)
+                    : batch(other.part, other.texture, other.sprite, other.translucent);
         }
 
         int instances() {
@@ -1156,11 +1348,9 @@ public final class DirectRenderer {
         }
 
         /** Table entries of the staged batches from {@code entry}; returns the next entry. */
-        int table(long table, int entry) {
-            for (Batch batch : order) {
-                if (batch.count == 0) {
-                    continue;
-                }
+        int table(long table, int entry, boolean multi) {
+            arrange(multi);
+            for (Batch batch : drawOrder) {
                 long at = table + (long) entry * InstanceCull.ENTRY_BYTES;
                 int indexCount = batch.part.mesh()
                         .indexCount();
@@ -1170,9 +1360,58 @@ public final class DirectRenderer {
                 MemoryUtil.memPutInt(at + 8, batch.part.firstBox());
                 MemoryUtil.memPutInt(at + 12, batch.indirect ? batch.part.boxes() : 0);
                 MemoryUtil.memPutInt(at + 16, indexCount);
+                batch.entry = entry;
+                MemoryUtil.memPutInt(at + 20, batch.part.mesh()
+                        .firstIndex());
+                MemoryUtil.memPutInt(at + 24, batch.part.mesh()
+                        .firstVertex());
                 batch.command = entry++;
             }
             return entry;
+        }
+
+        /**
+         * {@link #drawOrder}: staged batches; multi => opaque ones grouped (single-sided in arrays, double-sided in
+         * arrays, bound textures) for long multi-draw runs, blended ones in submit order (blend order).
+         */
+        private void arrange(boolean multi) {
+            drawOrder.clear();
+            if (!multi) {
+                for (Batch batch : order) {
+                    if (batch.count > 0) {
+                        drawOrder.add(batch);
+                    }
+                }
+                return;
+            }
+            for (int group = 0; group < 4; group++) {
+                for (Batch batch : order) {
+                    if (batch.count > 0 && group(batch) == group) {
+                        drawOrder.add(batch);
+                    }
+                }
+            }
+        }
+
+        private static int group(Batch batch) {
+            if (batch.blended()) {
+                return 3;
+            }
+            if (batch.bound()) {
+                return 2;
+            }
+            return batch.part.material()
+                    .doubleSided() ? 1 : 0;
+        }
+
+        /** {@link #DRAW_BYTES} per staged batch at its {@link Batch#entry} of {@code draws}. */
+        void drawData(long draws) {
+            for (Batch batch : drawOrder) {
+                long at = draws + (long) batch.entry * DRAW_BYTES;
+                DirectMaterial material = batch.part.material();
+                MemoryUtil.memPutFloat(at, material.alphaCutoff());
+                MemoryUtil.memPutInt(at + 4, material.banded() ? 1 : 0);
+            }
         }
 
         /** Entry indices from {@link #table} -> byte offsets once the table is placed at {@code tableByte}. */
@@ -1210,6 +1449,7 @@ public final class DirectRenderer {
             batches.clear();
             translucentBatches.clear();
             slotBatches.clear();
+            mergedBatches.clear();
             palettes.clear();
             blendPalettes.clear();
             if (entityGlints != null) {
@@ -1256,6 +1496,39 @@ public final class DirectRenderer {
     }
 
     private record PaletteSlot(int boneBase, int morphBase) {
+    }
+
+    /** Shared mesh + material without its texture; mutable like {@link SlotKey}. */
+    private static final class MergeKey {
+        private ResidentMesh mesh;
+        private DirectMaterial.Mode mode;
+        private float cutoff;
+        private boolean doubleSided;
+        private boolean banded;
+        private boolean translucent;
+
+        MergeKey set(ResidentModel.Part part, boolean translucent) {
+            DirectMaterial material = part.material();
+            this.mesh = part.mesh();
+            this.mode = material.mode();
+            this.cutoff = material.alphaCutoff();
+            this.doubleSided = material.doubleSided();
+            this.banded = material.banded();
+            this.translucent = translucent;
+            return this;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof MergeKey key && key.mesh == mesh && key.mode == mode && key.cutoff == cutoff
+                    && key.doubleSided == doubleSided && key.banded == banded && key.translucent == translucent;
+        }
+
+        @Override
+        public int hashCode() {
+            return ((System.identityHashCode(mesh) * 31 + mode.ordinal()) * 31 + Float.floatToIntBits(cutoff)) * 8
+                    + (doubleSided ? 4 : 0) + (banded ? 2 : 0) + (translucent ? 1 : 0);
+        }
     }
 
     /** Mutable for an allocation-free lookup ({@code PassQueue.probe}); stored keys never change. */

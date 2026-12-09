@@ -11,6 +11,9 @@ public final class DirectReload {
         DirectRenderer.releaseGuest();
         DirectProgram.getInstance()
                 .delete();
+        DirectProgram.multi()
+                .delete();
+        DirectTextures.clear();
         //? if <26.1 {
         LayerRig.invalidate();
         EntityCapture.invalidate();
