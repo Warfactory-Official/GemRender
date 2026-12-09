@@ -33,6 +33,8 @@ final class DirectTextures {
     /** Location -> {@code (array + 1) << 16 | layer}; 0 = not owned. */
     private static final Object2IntOpenHashMap<ResourceLocation> SLOTS = new Object2IntOpenHashMap<>();
     private static final List<Layers> ARRAYS_BY_KEY = new ArrayList<>();
+    /** Bumped by {@link #clear}: invalidates slots memoised outside {@link #SLOTS}. */
+    private static int generation;
 
     static {
         SLOTS.defaultReturnValue(-1);
@@ -73,8 +75,13 @@ final class DirectTextures {
         TextureUnits.restore(previous);
     }
 
+    static int generation() {
+        return generation;
+    }
+
     /** Resource reload: images may have changed. */
     static void clear() {
+        generation++;
         for (Layers layers : ARRAYS_BY_KEY) {
             glDeleteTextures(layers.texture);
         }

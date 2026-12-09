@@ -332,11 +332,20 @@ public final class BoneBuffer {
             this.owner = owner;
             this.data = data;
             this.length = length;
-            int h = kind * 31 + System.identityHashCode(owner);
-            for (int i = 0; i < length; i++) {
-                h = h * 31 + Float.floatToIntBits(data[i]);
+            // 4 independent chains: one serial h * 31 chain = multiply latency per float. Raw bits: NaN payloads
+            // hashing apart only miss (equals is Arrays.equals).
+            int h0 = kind * 31 + System.identityHashCode(owner), h1 = 0, h2 = 0, h3 = 0;
+            int i = 0;
+            for (; i + 3 < length; i += 4) {
+                h0 = h0 * 31 + Float.floatToRawIntBits(data[i]);
+                h1 = h1 * 31 + Float.floatToRawIntBits(data[i + 1]);
+                h2 = h2 * 31 + Float.floatToRawIntBits(data[i + 2]);
+                h3 = h3 * 31 + Float.floatToRawIntBits(data[i + 3]);
             }
-            this.hash = h;
+            for (; i < length; i++) {
+                h0 = h0 * 31 + Float.floatToRawIntBits(data[i]);
+            }
+            this.hash = ((h0 * 31 + h1) * 31 + h2) * 31 + h3;
             return this;
         }
 

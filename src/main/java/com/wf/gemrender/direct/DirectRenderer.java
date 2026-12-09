@@ -277,25 +277,27 @@ public final class DirectRenderer {
     private static void enqueue(DirectPass queued, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
                                 int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
                                 TextureSlots slots, DrawLook look) {
+        boolean multi = multiReady();
         // Guest pipelines bind one texture per batch: no merged batches for a pass a pack draws.
-        boolean merge = multiReady() && (queued == DirectPass.GUI || guest == null || !guest.active());
+        boolean merge = multi && (queued == DirectPass.GUI || guest == null || !guest.active());
         if (look.body()) {
             enqueue(queue(queued), resident, pose, slot, light, overlay, argb, variant, paint, reference, restBase,
-                    slots, look.slotsOnly(), look.translucent(), merge);
+                    slots, look.slotsOnly(), look.translucent(), merge, multi);
         }
         if (look.outlined() && queued == DirectPass.LEVEL && levelOutlines()) {
             enqueue(frame().outlineCopies, resident, pose, slot, light, overlay, 0xFF000000 | look.outline(), variant, paint,
-                    reference, restBase, slots, look.slotsOnly(), false, merge);
+                    reference, restBase, slots, look.slotsOnly(), false, merge, multi);
         }
         if (look.body() && look.glint() != DrawLook.Glint.NONE) {
             enqueue(queue(queued).glints(look.glint() == DrawLook.Glint.ITEM), resident, pose, slot, light, overlay,
-                    argb, variant, paint, reference, restBase, slots, look.slotsOnly(), false, merge);
+                    argb, variant, paint, reference, restBase, slots, look.slotsOnly(), false, merge, multi);
         }
     }
 
     private static void enqueue(PassQueue queue, ResidentModel resident, Matrix4f pose, PaletteSlot slot, int light,
                                 int overlay, int argb, VariantUv variant, Paint paint, int reference, int restBase,
-                                TextureSlots slots, boolean slotsOnly, boolean translucent, boolean merge) {
+                                TextureSlots slots, boolean slotsOnly, boolean translucent, boolean merge,
+                                boolean multi) {
         for (ResidentModel.Part part : resident.parts()) {
             if (slotsOnly && part.slot() == null) {
                 continue;
@@ -311,8 +313,7 @@ public final class DirectRenderer {
                 }
                 partLight = slots.emissive(part.slot()) ? EMISSIVE : slots.emissionMask(part.slot()) ? light | MASKED : light;
             }
-            int textureSlot = textureSlot(texture != null ? texture : part.material()
-                    .texture());
+            int textureSlot = !multi ? 0 : texture != null ? DirectTextures.slot(texture) : part.materialSlot();
             Batch batch = merge && textureSlot != 0 && !part.mesh()
                     .morphed() ? queue.merged(part, translucent) : queue.batch(part, texture, sprite, translucent);
             write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase,

@@ -96,6 +96,54 @@ final class ResidentModel {
      * {@code slot} non-null: texture from the submit's {@link TextureSlots}, unbound => not drawn. {@code boxes} = 0:
      * never culled.
      */
-    record Part(ResidentMesh mesh, DirectMaterial material, @Nullable String slot, int firstBox, int boxes) {
+    static final class Part {
+        private final ResidentMesh mesh;
+        private final DirectMaterial material;
+        @Nullable
+        private final String slot;
+        private final int firstBox;
+        private final int boxes;
+        /** {@link DirectTextures#slot} of the material texture at {@link #materialGeneration}. */
+        private int materialSlot;
+        private int materialGeneration = -1;
+
+        Part(ResidentMesh mesh, DirectMaterial material, @Nullable String slot, int firstBox, int boxes) {
+            this.mesh = mesh;
+            this.material = material;
+            this.slot = slot;
+            this.firstBox = firstBox;
+            this.boxes = boxes;
+        }
+
+        ResidentMesh mesh() {
+            return mesh;
+        }
+
+        DirectMaterial material() {
+            return material;
+        }
+
+        @Nullable
+        String slot() {
+            return slot;
+        }
+
+        int firstBox() {
+            return firstBox;
+        }
+
+        int boxes() {
+            return boxes;
+        }
+
+        /** {@link DirectTextures#slot} of {@link #material}'s texture, memoised per texture generation. */
+        int materialSlot() {
+            int generation = DirectTextures.generation();
+            if (materialGeneration != generation) {
+                materialSlot = DirectTextures.slot(material.texture());
+                materialGeneration = generation;
+            }
+            return materialSlot;
+        }
     }
 }
