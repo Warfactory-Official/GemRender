@@ -8,6 +8,7 @@
   },
   "client": [
     "GuiGraphicsMixin",
+    "HumanoidArmorLayerMixin",
     "ItemInHandRendererMixin",
     "LevelRendererMixin",
     "RenderSystemAccessor"

@@ -19,7 +19,7 @@ import java.util.Collections;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
-import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -120,7 +120,7 @@ public class GemRenderArmorModel extends HumanoidModel<LivingEntity> {
     /**
      * Per model, the resolved node slot for each vanilla part; {@code -1} where the asset has none.
      */
-    private final Map<GemRenderGltfModel, int[]> bindings = new LinkedHashMap<>();
+    private final Map<GemRenderGltfModel, int[]> bindings = new IdentityHashMap<>();
 
     private final Set<GemRenderGltfModel> missingSockets = Collections.newSetFromMap(
             new WeakHashMap<>());
