@@ -26,8 +26,14 @@ public class ItemInHandRendererMixin {
     }
     *///?}
 
+    @Inject(method = "renderHandsWithItems", at = @At("HEAD"))
+    private void gemrender$handPass(CallbackInfo ci) {
+        DirectRenderer.handPass(true);
+    }
+
     @Inject(method = "renderHandsWithItems", at = @At("TAIL"))
     private void gemrender$flushDirect(CallbackInfo ci) {
+        DirectRenderer.handPass(false);
         DirectRenderer.flush(DirectPass.HAND);
     }
 }

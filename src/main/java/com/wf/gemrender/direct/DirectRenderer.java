@@ -73,6 +73,8 @@ public final class DirectRenderer {
     private static final List<LevelFrame> FRAMES = new ArrayList<>(List.of(new LevelFrame()));
     /** Open levels (renderLevel, {@link DirectScope}); 0 => LEVEL submits go to GUI. */
     private static int levelDepth;
+    /** Inside {@code ItemInHandRenderer.renderHandsWithItems}: {@link DirectPass#LEVEL} outside a level => HAND. */
+    private static boolean hand;
 
     /** Queues one flush stages into the ring, in order; the pass's own queue last. */
     private static final PassQueue[] STAGED = new PassQueue[4];
@@ -246,6 +248,7 @@ public final class DirectRenderer {
     static int pushLevel(boolean outlines) {
         RenderSystem.assertOnRenderThread();
         levelDepth++;
+        hand = false;
         if (FRAMES.size() < levelDepth) {
             FRAMES.add(new LevelFrame());
         }
@@ -253,6 +256,11 @@ public final class DirectRenderer {
         frame.outlines = outlines;
         frame.sceneDepthTaken = false;
         return levelDepth;
+    }
+
+    /** {@code renderHandsWithItems} HEAD / TAIL. */
+    public static void handPass(boolean on) {
+        hand = on;
     }
 
     static void popLevel() {
@@ -433,7 +441,7 @@ public final class DirectRenderer {
             return pass;
         }
         if (levelDepth == 0) {
-            return DirectPass.GUI;
+            return hand ? DirectPass.HAND : DirectPass.GUI;
         }
         return guest != null && guest.active() && guest.shadowPass() ? DirectPass.SHADOW : pass;
         //?}
