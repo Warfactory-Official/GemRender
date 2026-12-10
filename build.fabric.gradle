@@ -567,6 +567,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 test {
+    maxHeapSize = '2g' // default 512m: VectorMeshTest 4096 px tile blur OOMs over the full suite
     useJUnitPlatform()
 }
 

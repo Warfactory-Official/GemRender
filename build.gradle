@@ -653,6 +653,7 @@ dependencies {
 }
 
 tasks.named('test', Test) {
+    maxHeapSize = '2g' // default 512m: VectorMeshTest 4096 px tile blur OOMs over the full suite
     useJUnitPlatform {
         excludeTags 'gl'
 
