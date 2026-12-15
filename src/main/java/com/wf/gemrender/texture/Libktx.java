@@ -34,7 +34,7 @@ final class Libktx {
     static final int SUCCESS = 0;
     static final int TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT = 1;
     static final int TEXTURE_CREATE_ALLOC_STORAGE = 1;
-    static final int PACK_UASTC_LEVEL_FASTEST = 0;
+    static final int PACK_UASTC_LEVEL_DEFAULT = 2;
     static final int TTF_BC7_RGBA = 6;
     static final int TTF_RGBA32 = 13;
 

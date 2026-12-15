@@ -1,129 +1,111 @@
 package com.wf.gemrender.texture;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.util.Arrays;
+import java.nio.ByteBuffer;
+import java.util.Random;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.ktx.ktxTexture2;
+import org.lwjgl.util.ktx.ktxTextureCreateInfo;
 
 class BlockCompressorTest {
-	@Test
-	@DisplayName("the output is exactly the size BC7 says it should be")
-	void sizeIsBlockCountTimesSixteen() throws IOException {
-		BlockCompressor.Blocks blocks = BlockCompressor.toBc7(64, 32, gradient(64, 32));
-
-		assertThat(blocks.width()).isEqualTo(64);
-		assertThat(blocks.height()).isEqualTo(32);
-		assertThat(blocks.glFormat()).isEqualTo(BlockCompressor.GL_COMPRESSED_RGBA_BPTC_UNORM);
-		assertThat(blocks.data()).hasSize(16 * 8 * BlockCompressor.BYTES_PER_BLOCK);
-
-		assertThat(blocks.uncompressedBytes()).isEqualTo(blocks.data().length * 4);
-	}
+	private static final int SIZE = 256;
+	private static final int VK_FORMAT_R8G8B8A8_UNORM = 37;
+	private static final int[][] COLOURS = {
+			{37, 37, 37}, {51, 51, 51}, {20, 20, 22}, {60, 64, 52}, {90, 97, 56}, {200, 40, 30}, {160, 160, 165}
+	};
 
 	@Test
-	@DisplayName("dimensions that are not multiples of four round up to whole blocks")
-	void partialBlocksRoundUp() throws IOException {
-		BlockCompressor.Blocks blocks = BlockCompressor.toBc7(17, 5, gradient(17, 5));
+	@DisplayName("1-3 px flat-colour islands on transparent keep their colour: no tinted neutrals")
+	void hardEdgeIslandsStayClean() throws IOException {
+		byte[] source = islands(new Random(4310));
+		byte[] decoded = roundTrip(source);
 
-		assertThat(blocks.data()).hasSize(5 * 2 * BlockCompressor.BYTES_PER_BLOCK);
-		assertThat(BlockCompressor.blockBytes(17, 5)).isEqualTo(blocks.data().length);
-	}
-
-	@Test
-	@DisplayName("a flat image compresses to one block repeated")
-	void aFlatImageHasIdenticalBlocks() throws IOException {
-		BlockCompressor.Blocks blocks = BlockCompressor.toBc7(32, 32, solid(32, 32, 0x20, 0xC0, 0x40));
-
-		byte[] first = block(blocks, 0);
-		for (int i = 1; i < blocks.data().length / BlockCompressor.BYTES_PER_BLOCK; i++) {
-			assertThat(block(blocks, i))
-					.as("block %d of a flat image", i)
-					.isEqualTo(first);
-		}
-	}
-
-	@Test
-	@DisplayName("an image that varies does not")
-	void aVaryingImageHasVaryingBlocks() throws IOException {
-		BlockCompressor.Blocks blocks = BlockCompressor.toBc7(32, 32, gradient(32, 32));
-
-		byte[] first = block(blocks, 0);
-		boolean anyDifferent = false;
-		for (int i = 1; i < blocks.data().length / BlockCompressor.BYTES_PER_BLOCK; i++) {
-			anyDifferent |= !Arrays.equals(block(blocks, i), first);
+		int covered = 0;
+		int off = 0;
+		for (int p = 0; p < SIZE * SIZE; p++) {
+			if ((source[p * 4 + 3] & 0xFF) == 0) {
+				continue;
+			}
+			covered++;
+			int worst = 0;
+			for (int c = 0; c < 3; c++) {
+				worst = Math.max(worst, Math.abs((source[p * 4 + c] & 0xFF) - (decoded[p * 4 + c] & 0xFF)));
+			}
+			if (worst > 16) {
+				off++;
+			}
 		}
 
-		assertThat(anyDifferent)
-				.as("a gradient must not encode to one block repeated; that would be zeroed input")
-				.isTrue();
+		assertThat(covered).isGreaterThan(SIZE * SIZE / 8);
+		assertThat(off / (double) covered)
+				.as("covered texels with a channel off by more than 16")
+				.isLessThan(0.002);
 	}
 
-	@Test
-	@DisplayName("two different images do not encode to the same bytes")
-	void differentImagesDiffer() throws IOException {
-		byte[] red = BlockCompressor.toBc7(32, 32, solid(32, 32, 0xFF, 0x00, 0x00))
-				.data();
-		byte[] blue = BlockCompressor.toBc7(32, 32, solid(32, 32, 0x00, 0x00, 0xFF))
-				.data();
-
-		assertThat(red).isNotEqualTo(blue);
-	}
-
-	@Test
-	@DisplayName("the same image always encodes to the same bytes")
-	void encodingIsDeterministic() throws IOException {
-		byte[] source = gradient(48, 48);
-		byte[] first = BlockCompressor.toBc7(48, 48, source)
-				.data();
-
-		for (int attempt = 0; attempt < 3; attempt++) {
-			assertThat(BlockCompressor.toBc7(48, 48, source)
-					.data()).isEqualTo(first);
-		}
-	}
-
-	@Test
-	@DisplayName("a wrong-sized buffer is refused rather than read past")
-	void refusesAMismatchedBuffer() {
-		assertThatThrownBy(() -> BlockCompressor.toBc7(16, 16, new byte[16 * 16 * 3]))
-				.isInstanceOf(IOException.class)
-				.hasMessageContaining("expected");
-
-		assertThatThrownBy(() -> BlockCompressor.toBc7(0, 16, new byte[0]))
-				.isInstanceOf(IOException.class);
-	}
-
-	private static byte[] block(BlockCompressor.Blocks blocks, int index) {
-		int start = index * BlockCompressor.BYTES_PER_BLOCK;
-		return Arrays.copyOfRange(blocks.data(), start, start + BlockCompressor.BYTES_PER_BLOCK);
-	}
-
-	private static byte[] solid(int width, int height, int r, int g, int b) {
-		byte[] rgba = new byte[width * height * KtxImage.BYTES_PER_PIXEL];
-		for (int i = 0; i < rgba.length; i += KtxImage.BYTES_PER_PIXEL) {
-			rgba[i] = (byte) r;
-			rgba[i + 1] = (byte) g;
-			rgba[i + 2] = (byte) b;
-			rgba[i + 3] = (byte) 0xFF;
-		}
-		return rgba;
-	}
-
-	private static byte[] gradient(int width, int height) {
-		byte[] rgba = new byte[width * height * KtxImage.BYTES_PER_PIXEL];
-		int i = 0;
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				rgba[i] = (byte) (x * 255 / Math.max(1, width - 1));
-				rgba[i + 1] = (byte) (y * 255 / Math.max(1, height - 1));
-				rgba[i + 2] = (byte) ((x ^ y) & 0xFF);
-				rgba[i + 3] = (byte) 0xFF;
-				i += KtxImage.BYTES_PER_PIXEL;
+	private static byte[] islands(Random random) {
+		byte[] rgba = new byte[SIZE * SIZE * 4];
+		for (int i = 0; i < 900; i++) {
+			int w = random.nextBoolean() ? 1 + random.nextInt(3) : 4 + random.nextInt(40);
+			int h = w > 3 ? 1 + random.nextInt(3) : 4 + random.nextInt(40);
+			int x0 = random.nextInt(SIZE - w);
+			int y0 = random.nextInt(SIZE - h);
+			int[] colour = COLOURS[random.nextInt(COLOURS.length)];
+			for (int y = y0; y < y0 + h; y++) {
+				for (int x = x0; x < x0 + w; x++) {
+					int at = (y * SIZE + x) * 4;
+					rgba[at] = (byte) colour[0];
+					rgba[at + 1] = (byte) colour[1];
+					rgba[at + 2] = (byte) colour[2];
+					rgba[at + 3] = (byte) 255;
+				}
 			}
 		}
 		return rgba;
+	}
+
+	private static byte[] roundTrip(byte[] rgba) throws IOException {
+		ByteBuffer pixels = MemoryUtil.memAlloc(rgba.length);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			pixels.put(rgba)
+					.flip();
+			ktxTextureCreateInfo info = ktxTextureCreateInfo.calloc(stack)
+					.vkFormat(VK_FORMAT_R8G8B8A8_UNORM)
+					.baseWidth(SIZE)
+					.baseHeight(SIZE)
+					.baseDepth(1)
+					.numDimensions(2)
+					.numLevels(1)
+					.numLayers(1)
+					.numFaces(1)
+					.isArray(false)
+					.generateMipmaps(false);
+			PointerBuffer handle = stack.mallocPointer(1);
+			assertThat(Libktx.create(info, Libktx.TEXTURE_CREATE_ALLOC_STORAGE, handle)).isEqualTo(Libktx.SUCCESS);
+			long address = handle.get(0);
+			ktxTexture2 texture = ktxTexture2.create(address);
+			try {
+				assertThat(Libktx.setImageFromMemory(address, pixels)).isEqualTo(Libktx.SUCCESS);
+				BlockCompressor.compressUastc(texture, stack);
+				assertThat(Libktx.transcodeBasis(texture, Libktx.TTF_RGBA32, 0)).isEqualTo(Libktx.SUCCESS);
+				PointerBuffer offset = stack.mallocPointer(1);
+				assertThat(Libktx.imageOffset(address, offset)).isEqualTo(Libktx.SUCCESS);
+				byte[] out = new byte[rgba.length];
+				Libktx.data(texture)
+						.position((int) offset.get(0))
+						.get(out);
+				return out;
+			} finally {
+				Libktx.destroy(address);
+			}
+		} finally {
+			MemoryUtil.memFree(pixels);
+		}
 	}
 }

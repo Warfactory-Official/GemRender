@@ -23,7 +23,7 @@ public final class BlockCache {
 
     private static final int MAGIC = 0x47524237;
 
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     private static final long MEGABYTE = 1024L * 1024L;
 

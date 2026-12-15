@@ -82,17 +82,7 @@ public final class BlockCompressor {
 
         ktxTexture2 texture = ktxTexture2.create(address);
 
-        ktxBasisParams params = ktxBasisParams.calloc(stack)
-                .structSize(ktxBasisParams.SIZEOF)
-                .uastc(true)
-                .uastcFlags(Libktx.PACK_UASTC_LEVEL_FASTEST)
-                .threadCount(Math.max(1, Runtime.getRuntime()
-                        .availableProcessors() / 2));
-
-        int compressed = Libktx.compressBasisEx(texture, params);
-        if (compressed != Libktx.SUCCESS) {
-            throw new IOException("Basis encode failed: " + Libktx.errorString(compressed));
-        }
+        compressUastc(texture, stack);
 
         int transcoded = Libktx.transcodeBasis(texture, Libktx.TTF_BC7_RGBA, 0);
         if (transcoded != Libktx.SUCCESS) {
@@ -117,6 +107,21 @@ public final class BlockCompressor {
         data.position((int) offset)
                 .get(blocks);
         return new Blocks(width, height, GL_COMPRESSED_RGBA_BPTC_UNORM, blocks);
+    }
+
+    // UASTC level 0: neutral darks tint cyan beside 1-3 px islands (kamaz4310 atlas); texels err>16: 83 -> 23 at 2.
+    static void compressUastc(ktxTexture2 texture, MemoryStack stack) throws IOException {
+        ktxBasisParams params = ktxBasisParams.calloc(stack)
+                .structSize(ktxBasisParams.SIZEOF)
+                .uastc(true)
+                .uastcFlags(Libktx.PACK_UASTC_LEVEL_DEFAULT)
+                .threadCount(Math.max(1, Runtime.getRuntime()
+                        .availableProcessors() / 2));
+
+        int compressed = Libktx.compressBasisEx(texture, params);
+        if (compressed != Libktx.SUCCESS) {
+            throw new IOException("Basis encode failed: " + Libktx.errorString(compressed));
+        }
     }
 
     private static int ceilBlocks(int pixels) {
