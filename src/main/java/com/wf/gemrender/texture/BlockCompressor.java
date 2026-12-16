@@ -109,7 +109,7 @@ public final class BlockCompressor {
         return new Blocks(width, height, GL_COMPRESSED_RGBA_BPTC_UNORM, blocks);
     }
 
-    // UASTC level 0: neutral darks tint cyan beside 1-3 px islands (kamaz4310 atlas); texels err>16: 83 -> 23 at 2.
+    // Level 0 FORBIDDEN: neutral darks tint cyan beside 1-3 px islands (kamaz4310 atlas). Test islands err>16: 11.4% L0, 2.2% L2, 2.1% L4.
     static void compressUastc(ktxTexture2 texture, MemoryStack stack) throws IOException {
         ktxBasisParams params = ktxBasisParams.calloc(stack)
                 .structSize(ktxBasisParams.SIZEOF)

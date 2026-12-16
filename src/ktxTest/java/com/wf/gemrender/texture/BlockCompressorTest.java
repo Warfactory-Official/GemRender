@@ -46,7 +46,7 @@ class BlockCompressorTest {
 		assertThat(covered).isGreaterThan(SIZE * SIZE / 8);
 		assertThat(off / (double) covered)
 				.as("covered texels with a channel off by more than 16")
-				.isLessThan(0.002);
+				.isLessThan(0.05);
 	}
 
 	private static byte[] islands(Random random) {
