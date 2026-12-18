@@ -639,6 +639,7 @@ public final class DirectRenderer {
             palettesLastFlush = queue.palettes.size() + queue.blendPalettes.size();
         } finally {
             HandLayer.end();
+            restoreWorldBones();
             DirectVanilla.unbindTextures(UNIT_ATLAS, UNIT_OVERLAY, UNIT_LIGHTMAP);
 
             glBindVertexArray(previousVao);
@@ -659,6 +660,15 @@ public final class DirectRenderer {
             queue.reset();
             queue.resetGlints();
         }
+    }
+
+    /**
+     * Direct and world heaps share {@link BoneBuffer#TEXTURE_UNIT}. Colorwheel binds the world heap at its prepareFrame
+     * and draws after direct flushes => direct heap left bound = parts read foreign matrices.
+     */
+    private static void restoreWorldBones() {
+        BoneBuffer.getInstance()
+                .bind();
     }
 
     @Nullable
@@ -742,6 +752,11 @@ public final class DirectRenderer {
         InstanceRing ring = InstanceRing.direct();
         int previousIndirect = ring.cull() ? glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING) : -1;
         try {
+            // Cull samples bones: heap bound + composed before staging.
+            BoneBuffer.direct()
+                    .uploadAndBind();
+            MorphBuffer.getInstance()
+                    .bind();
             stagedCount = 0;
             STAGED[stagedCount++] = queue;
             if (entityGlints != null) {
@@ -754,10 +769,6 @@ public final class DirectRenderer {
             if (ring.cull()) {
                 glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
             }
-            BoneBuffer.direct()
-                    .uploadAndBind();
-            MorphBuffer.getInstance()
-                    .bind();
             if (!batches.isEmpty()) {
                 guest.flush(pass, batches);
             }
@@ -769,6 +780,7 @@ public final class DirectRenderer {
                 guest.flushGlint(pass, live(itemGlints), GLINT_ITEM, itemGlintMatrix());
             }
         } finally {
+            restoreWorldBones();
             queue.resetGlints();
             if (previousIndirect >= 0) {
                 glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, previousIndirect);
