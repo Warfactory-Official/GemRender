@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
+
+- Forge 1.20.1: the entity body, render type and buffer hooks are `@WrapOperation`s, as on the other loaders, with
+  MixinExtras nested in the jar. The `@Redirect`s they replace crashed at startup ("Redirector gemrender$body ...
+  failed injection check") whenever another mod redirected the same `renderToBuffer` call at a higher priority.
+- Direct: direct flushes restore the world bone heap afterwards (both share `TextureUnits.BONES`), so Flywheel visuals
+  drawn later under a shaderpack (Colorwheel) no longer read the direct heap's matrices; the guest GPU cull runs after
+  the direct heap is bound.
+- Direct: `LEVEL` submits made inside `renderHandsWithItems` go to the hand pass, not the GUI pass.
+- Texture compression: `BlockCompressor`, `BlockCache` and `Libktx` fixes.
+- 1.21.1: built against NeoForge 21.1.268 and standalone Sodium 0.8.15 (needs NeoForge 21.1.262 or newer).
+
+## 0.2.0
 
 - Direct path multi-draw: resident meshes share one vertex / index arena (one VAO, no switch per draw); GL 4.6 =>
   each flush pile = `glMultiDrawElementsIndirect` runs over the GPU cull commands, per-draw material from an SSBO by
