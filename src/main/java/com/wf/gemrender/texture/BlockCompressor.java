@@ -2,6 +2,7 @@ package com.wf.gemrender.texture;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.concurrent.Semaphore;
 
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -18,6 +19,9 @@ public final class BlockCompressor {
     public static final int BYTES_PER_BLOCK = 16;
 
     private static final int VK_FORMAT_R8G8B8A8_UNORM = 37;
+
+    // Each encode shards over cores/2 threads; 2 in flight == all cores. A third oversubscribes.
+    private static final Semaphore ENCODES = new Semaphore(2);
 
     private BlockCompressor() {
     }
@@ -36,6 +40,7 @@ public final class BlockCompressor {
                     + ", got " + rgba.length);
         }
 
+        ENCODES.acquireUninterruptibly();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ktxTextureCreateInfo info = ktxTextureCreateInfo.calloc(stack)
                     .vkFormat(VK_FORMAT_R8G8B8A8_UNORM)
@@ -62,6 +67,8 @@ public final class BlockCompressor {
             } finally {
                 Libktx.destroy(address);
             }
+        } finally {
+            ENCODES.release();
         }
     }
 

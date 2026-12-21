@@ -3,7 +3,6 @@ package com.wf.gemrender.asset;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.render.RenderThread;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -282,15 +281,16 @@ public final class ModelCache<T> {
     /**
      * The shared loader pool, created on the first import and never on a launch that has none.
      *
-     * <p>Deliberately small. An import is mostly single-threaded work, but the one expensive step --
-     * BC7 encoding an atlas -- already runs on half the cores inside the encoder, so a wide pool would
-     * oversubscribe the machine rather than load anything sooner. Daemon threads, because a model that
-     * is still importing must never be a reason the game will not close.
+     * <p>One thread per core but one. Width is bounded by {@link Admission}, not by the pool: the
+     * serial stages (parse, decode, rig, pack) want every core, the BC7 encode shards across cores
+     * itself and is gated by {@code BlockCompressor}'s permits, and heap pressure holds new imports
+     * back. Daemon threads, because a model that is still importing must never be a reason the game
+     * will not close.
      */
     private static final class Pool {
-        static final ExecutorService LOADERS = Executors.newFixedThreadPool(
-                Mth.clamp(Runtime.getRuntime()
-                        .availableProcessors() - 1, 1, 4),
+        static final Executor LOADERS = admitted(Executors.newFixedThreadPool(
+                Math.max(1, Runtime.getRuntime()
+                        .availableProcessors() - 1),
                 new ThreadFactory() {
                     private final AtomicInteger counter = new AtomicInteger();
 
@@ -301,7 +301,18 @@ public final class ModelCache<T> {
                         thread.setDaemon(true);
                         return thread;
                     }
-                });
+                }));
+
+        private static Executor admitted(ExecutorService pool) {
+            return work -> pool.execute(() -> {
+                Admission.enter();
+                try {
+                    work.run();
+                } finally {
+                    Admission.leave();
+                }
+            });
+        }
     }
 
     public static final class Handle<T> {
