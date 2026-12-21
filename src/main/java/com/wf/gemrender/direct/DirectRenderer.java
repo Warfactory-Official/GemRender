@@ -864,6 +864,8 @@ public final class DirectRenderer {
 
     /** Per-draw entry of the multi program, parallel to the cull table: alpha cutoff, banded. */
     private static final int DRAW_BYTES = 8;
+    // FIXME radeonsi (Mesa 26.3.1, RX 7900 XTX) + Voxy: sub-draws at index >= 4 of one indirect multi-draw rasterise nothing.
+    private static final int MULTI_DRAW_LIMIT = 4;
     private static ByteBuffer DRAWS = MemoryUtil.memAlloc(64 * DRAW_BYTES);
     /** This flush's per-draw entries: first word in the ring buffer. */
     private static int drawWord;
@@ -1122,8 +1124,12 @@ public final class DirectRenderer {
         if (head.bound()) {
             DirectVanilla.bindTexture(UNIT_ATLAS, head.texture());
         }
-        program.drawBase(drawWord + head.entry * (DRAW_BYTES / 4));
-        GL43C.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, head.command, run, InstanceCull.ENTRY_BYTES);
+        for (int first = 0; first < run; first += MULTI_DRAW_LIMIT) {
+            program.drawBase(drawWord + (head.entry + first) * (DRAW_BYTES / 4));
+            GL43C.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT,
+                    head.command + (long) first * InstanceCull.ENTRY_BYTES, Math.min(MULTI_DRAW_LIMIT, run - first),
+                    InstanceCull.ENTRY_BYTES);
+        }
         drawsLastFlush += run;
         DirectStats.multiDraw();
     }
