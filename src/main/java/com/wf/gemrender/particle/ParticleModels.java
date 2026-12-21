@@ -87,12 +87,21 @@ public final class ParticleModels {
         return absorbance(texture, GLOW_SHADERS);
     }
 
+    /** {@link #glowing} with nearest-texel sampling, for pixel-art sprites. */
+    public static Model glowingCrisp(ResourceLocation texture) {
+        return absorbance(texture, GLOW_SHADERS, false);
+    }
+
     /** A cooling glow on an arbitrary mesh, with the supplied material's texture and raster settings. */
 
     private static Model absorbance(ResourceLocation texture, MaterialShaders shaders) {
+        return absorbance(texture, shaders, true);
+    }
+
+    private static Model absorbance(ResourceLocation texture, MaterialShaders shaders, boolean blur) {
         return BILLBOARDS.computeIfAbsent(
                 new Key(ParticleQuad.INSTANCE, texture, Transparency.ORDER_INDEPENDENT, CutoutShaders.OFF,
-                        shaders),
+                        shaders, blur),
                 key -> {
                     var material = SimpleMaterial.builder()
                         .texture(key.texture())
@@ -102,7 +111,7 @@ public final class ParticleModels {
                         .writeMask(WriteMask.COLOR)
                         .useOverlay(false)
                         .fog(FogShaders.NONE)
-                        .blur(true)
+                        .blur(key.blur())
                         .backfaceCulling(false)
                         .cardinalLightingMode(CardinalLightingMode.OFF)
                         .mipmap(false)
@@ -181,7 +190,7 @@ public final class ParticleModels {
 
     public static Model blended(ResourceLocation texture) {
         return BILLBOARDS.computeIfAbsent(new Key(ParticleQuad.INSTANCE, texture, Transparency.TRANSLUCENT,
-                        CutoutShaders.EPSILON, StandardMaterialShaders.DEFAULT),
+                        CutoutShaders.EPSILON, StandardMaterialShaders.DEFAULT, true),
                 key -> new SingleMeshModel(key.mesh(),
                         SimpleMaterial.builder()
                                 .texture(key.texture())
@@ -205,7 +214,7 @@ public final class ParticleModels {
     public static Model billboard(QuadMesh mesh, ResourceLocation texture, Transparency transparency,
                                   CutoutShader cutout) {
         return BILLBOARDS.computeIfAbsent(new Key(mesh, texture, transparency, cutout,
-                        StandardMaterialShaders.DEFAULT),
+                        StandardMaterialShaders.DEFAULT, true),
                 key -> new SingleMeshModel(key.mesh(),
                         material(key.texture(), key.transparency(), key.cutout())));
     }
@@ -245,6 +254,6 @@ public final class ParticleModels {
     }
 
     private record Key(QuadMesh mesh, ResourceLocation texture, Transparency transparency, CutoutShader cutout,
-                       MaterialShaders shaders) {
+                       MaterialShaders shaders, boolean blur) {
     }
 }
