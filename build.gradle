@@ -428,6 +428,12 @@ if (isLegacy) {
 
     dependencies {
         annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+        // Forge 1.20.1 bundles no MixinExtras: nest it (FML keeps the newest copy any mod nests), so the
+        // entity wraps chain with other mods' wraps and redirects instead of failing on them.
+        compileOnly 'io.github.llamalad7:mixinextras-common:0.3.5'
+        annotationProcessor 'io.github.llamalad7:mixinextras-common:0.3.5'
+        implementation 'io.github.llamalad7:mixinextras-forge:0.5.5'
+        jarJar('io.github.llamalad7:mixinextras-forge:[0.3.5,)') { version { prefer '0.5.5' } }
     }
 
     def refmap = 'gemrender.refmap.json'
