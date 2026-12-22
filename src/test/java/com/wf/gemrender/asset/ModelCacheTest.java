@@ -332,9 +332,13 @@ class ModelCacheTest {
 	@DisplayName("a blocking get waits for the import a plain get started")
 	void blockingGetWaits() {
 		Recorder recorder = new Recorder();
+		CountDownLatch release = new CountDownLatch(1);
+		recorder.holding = release;
+
 		ModelCache<String> cache = recorder.threadedCache();
 
 		assertThat(cache.get(id("a"))).isNull();
+		release.countDown();
 		assertThat(cache.getBlocking(id("a"))).isEqualTo("a#1");
 		assertThat(recorder.loads).hasValue(1);
 	}
