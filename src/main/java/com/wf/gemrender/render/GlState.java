@@ -5,6 +5,10 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL14C;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL46C;
+import org.lwjgl.opengl.GLCapabilities;
 
 public final class GlState {
     private GlState() {
@@ -16,6 +20,28 @@ public final class GlState {
      */
     public static void restoreProgram(int previous) {
         org.lwjgl.opengl.GL20C.glUseProgram(previous != 0 && org.lwjgl.opengl.GL20C.glIsProgram(previous) ? previous : 0);
+    }
+
+    /**
+     * Mesa: bound {@code GL_PARAMETER_BUFFER} => its first word caps non-count indirect draws; Voxy leaves its count
+     * buffer bound. Before every such draw; result -> {@link #restoreParameterBuffer}.
+     */
+    public static int unbindParameterBuffer() {
+        GLCapabilities caps = GL.getCapabilities();
+        if (!caps.OpenGL46 && !caps.GL_ARB_indirect_parameters) {
+            return 0;
+        }
+        int previous = GL11C.glGetInteger(GL46C.GL_PARAMETER_BUFFER_BINDING);
+        if (previous != 0) {
+            GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, 0);
+        }
+        return previous;
+    }
+
+    public static void restoreParameterBuffer(int previous) {
+        if (previous != 0) {
+            GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, previous);
+        }
     }
 
     public static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {

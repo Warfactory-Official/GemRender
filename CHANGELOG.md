@@ -2,6 +2,8 @@
 
 ## 0.2.1
 
+- Own and Flywheel indirect draws unbind `GL_PARAMETER_BUFFER`. Mesa applies a bound one to non-count draws: with
+  Voxy, only the first few sub-draws of a multi-draw rendered (player preview missing torso and limbs).
 - Forge 1.20.1: the entity body, render type and buffer hooks are `@WrapOperation`s, as on the other loaders, with
   MixinExtras nested in the jar. The `@Redirect`s they replace crashed at startup ("Redirector gemrender$body ...
   failed injection check") whenever another mod redirected the same `renderToBuffer` call at a higher priority.

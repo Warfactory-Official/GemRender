@@ -9,6 +9,7 @@
   "client": [
     "DrawManagerMixin",
     "GameRendererFrameMixin",
+    "GlCompatMixin",
     "GlProgramMixin",
     "IndirectCullingGroupMixin",
     "IndirectDrawManagerMixin",

@@ -564,6 +564,7 @@ public final class DirectRenderer {
         int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         boolean previousCull = glGetInteger(GL_CULL_FACE) != 0;
         int previousIndirect = -1;
+        int previousParameter = GlState.unbindParameterBuffer();
         PASS_STATE.save();
 
         DirectStats.flushBegin(pass);
@@ -648,6 +649,7 @@ public final class DirectRenderer {
             }
             GlStateManager._glUseProgram(previousProgram);
             PASS_STATE.restore();
+            GlState.restoreParameterBuffer(previousParameter);
             if (previousCull) {
                 GlStateManager._enableCull();
             } else {
@@ -751,6 +753,7 @@ public final class DirectRenderer {
         }
         InstanceRing ring = InstanceRing.direct();
         int previousIndirect = ring.cull() ? glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING) : -1;
+        int previousParameter = GlState.unbindParameterBuffer();
         try {
             // Cull samples bones: heap bound + composed before staging.
             BoneBuffer.direct()
@@ -780,6 +783,7 @@ public final class DirectRenderer {
                 guest.flushGlint(pass, live(itemGlints), GLINT_ITEM, itemGlintMatrix());
             }
         } finally {
+            GlState.restoreParameterBuffer(previousParameter);
             restoreWorldBones();
             queue.resetGlints();
             if (previousIndirect >= 0) {
@@ -864,8 +868,6 @@ public final class DirectRenderer {
 
     /** Per-draw entry of the multi program, parallel to the cull table: alpha cutoff, banded. */
     private static final int DRAW_BYTES = 8;
-    // FIXME radeonsi (Mesa 26.3.1, RX 7900 XTX) + Voxy: sub-draws at index >= 4 of one indirect multi-draw rasterise nothing.
-    private static final int MULTI_DRAW_LIMIT = 4;
     private static ByteBuffer DRAWS = MemoryUtil.memAlloc(64 * DRAW_BYTES);
     /** This flush's per-draw entries: first word in the ring buffer. */
     private static int drawWord;
@@ -1124,12 +1126,8 @@ public final class DirectRenderer {
         if (head.bound()) {
             DirectVanilla.bindTexture(UNIT_ATLAS, head.texture());
         }
-        for (int first = 0; first < run; first += MULTI_DRAW_LIMIT) {
-            program.drawBase(drawWord + (head.entry + first) * (DRAW_BYTES / 4));
-            GL43C.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT,
-                    head.command + (long) first * InstanceCull.ENTRY_BYTES, Math.min(MULTI_DRAW_LIMIT, run - first),
-                    InstanceCull.ENTRY_BYTES);
-        }
+        program.drawBase(drawWord + head.entry * (DRAW_BYTES / 4));
+        GL43C.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, head.command, run, InstanceCull.ENTRY_BYTES);
         drawsLastFlush += run;
         DirectStats.multiDraw();
     }

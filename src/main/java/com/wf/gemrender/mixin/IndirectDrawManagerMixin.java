@@ -1,5 +1,6 @@
 package com.wf.gemrender.mixin;
 
+import com.wf.gemrender.render.GlState;
 //? if water {
 import com.wf.gemrender.water.WaterSplit;
 //?}
@@ -39,6 +40,19 @@ abstract class IndirectDrawManagerMixin {
             group.submitTransparent(PipelineCompiler.OitMode.EVALUATE);
             //?}
         }
+    }
+
+    @Unique
+    private int gemrender$parameterBuffer;
+
+    @Inject(method = "renderCrumbling", at = @At("HEAD"))
+    private void gemrender$unbindParameterBuffer(CallbackInfo ci) {
+        gemrender$parameterBuffer = GlState.unbindParameterBuffer();
+    }
+
+    @Inject(method = "renderCrumbling", at = @At("RETURN"))
+    private void gemrender$restoreParameterBuffer(CallbackInfo ci) {
+        GlState.restoreParameterBuffer(gemrender$parameterBuffer);
     }
 
     //? if water {
