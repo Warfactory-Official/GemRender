@@ -1,5 +1,6 @@
 package com.wf.gemrender.asset;
 
+import com.wf.gemrender.Hardware;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.render.RenderThread;
 import net.minecraft.resources.ResourceLocation;
@@ -289,8 +290,8 @@ public final class ModelCache<T> {
      */
     private static final class Pool {
         static final Executor LOADERS = admitted(Executors.newFixedThreadPool(
-                Math.max(1, Runtime.getRuntime()
-                        .availableProcessors() - 1),
+                Hardware.HERE.workers("gemrender.modelLoaders", 1.0,
+                        Hardware.HERE.pick("gemrender.modelLoadersMax", Hardware.HERE.heap(), 4, 12, 64)),
                 new ThreadFactory() {
                     private final AtomicInteger counter = new AtomicInteger();
 
