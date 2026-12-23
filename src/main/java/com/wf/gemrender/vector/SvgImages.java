@@ -3,10 +3,13 @@ package com.wf.gemrender.vector;
 import com.wf.gemrender.asset.ModelCache;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.concurrent.ForkJoinPool;
+
 /** Declared SVG assets; re-parsed after every resource reload ({@code GemRenderModels} drives it). */
 public final class SvgImages {
-    private static final ModelCache<SvgImage> CACHE =
-            ModelCache.rendered("GemRender SVG", SvgImage::load, (id, image) -> image.dispose());
+    /** Model loader pool FORBIDDEN: its startup queue held HUD icons back 55 s. */
+    private static final ModelCache<SvgImage> CACHE = ModelCache.rendered("GemRender SVG", SvgImage::load,
+            (id, image) -> image.dispose(), ForkJoinPool.commonPool());
 
     private SvgImages() {
     }

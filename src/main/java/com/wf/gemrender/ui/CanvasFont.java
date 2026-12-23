@@ -20,8 +20,9 @@ import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.font.glyphs.EmptyGlyph;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
 //?}
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -64,8 +65,14 @@ public final class CanvasFont {
     }
 
     //? if >=26.1 {
-    /*GlyphSource fontSet() {
-        return fontSet(FontDescription.DEFAULT);
+    /*private FontDescription current = FontDescription.DEFAULT;
+
+    void select(@Nullable ResourceLocation id) {
+        current = id == null ? FontDescription.DEFAULT : new FontDescription.Resource(id);
+    }
+
+    GlyphSource fontSet() {
+        return fontSet(current);
     }
 
     GlyphSource fontSet(FontDescription id) {
@@ -76,8 +83,14 @@ public final class CanvasFont {
         return false;
     }
     *///?} else {
+    private ResourceLocation current = Style.DEFAULT_FONT;
+
+    void select(@Nullable ResourceLocation id) {
+        current = id == null ? Style.DEFAULT_FONT : id;
+    }
+
     FontSet fontSet() {
-        return fontSet(Style.DEFAULT_FONT);
+        return fontSet(current);
     }
 
     FontSet fontSet(ResourceLocation id) {
@@ -91,6 +104,7 @@ public final class CanvasFont {
 
     /** Called once per {@code begin}: revalidates against the current default font set. */
     void refresh() {
+        select(null);
         var set = fontSet();
         boolean fishy = filterFishy();
         if (seenGeneration != generation || set != cachedSet || fishy != cachedFishy) {

@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.util.FormattedCharSink;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryUtil;
@@ -929,6 +930,12 @@ public final class Canvas {
 
     // ---------------------------------------------------------------- text
 
+    /** Font of every {@code CharSequence} call until the next {@code begin} or {@code font}; null = default. */
+    public Canvas font(@Nullable ResourceLocation id) {
+        font.select(id);
+        return this;
+    }
+
     public int lineHeight() {
         return font.font().lineHeight;
     }
@@ -963,7 +970,7 @@ public final class Canvas {
         return text(text, 0, text.length(), x, y, argb, shadow);
     }
 
-    /** Default font, unstyled; returns the x after the last advance. Shadow as vanilla: +1, rgb/4. */
+    /** {@link #font}, unstyled; returns the x after the last advance. Shadow as vanilla: +1, rgb/4. */
     public float text(CharSequence text, int start, int end, float x, float y, int argb, boolean shadow) {
         var set = font.fontSet();
         boolean fishy = font.filterFishy();

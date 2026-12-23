@@ -2,6 +2,8 @@
 
 ## 0.2.1
 
+- SVG assets load off the model loader pool: HUD icons no longer wait for the startup model queue.
+- `Canvas.font(id)`: font of `CharSequence` text.
 - Own and Flywheel indirect draws unbind `GL_PARAMETER_BUFFER`. Mesa applies a bound one to non-count draws: with
   Voxy, only the first few sub-draws of a multi-draw rendered (player preview missing torso and limbs).
 - Forge 1.20.1: the entity body, render type and buffer hooks are `@WrapOperation`s, as on the other loaders, with

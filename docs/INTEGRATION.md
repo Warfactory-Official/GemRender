@@ -2251,7 +2251,7 @@ c.end();
 | angles | radians, 0 = +x, positive = clockwise on screen |
 | AA | `line`, `polyline`, `dashed`, `arc`, `ring`, `disc`, `sector`, `roundRect`/`roundFrame`: edge coverage from screen-space derivatives, 1 px soft under any scale. `fill`, `quad`, `triangle`, `fan`: hard edges |
 | clip | `pushClip` = screen-aligned bounds of the rect (rotated => its bounding box), intersected with the parent and any enclosing vanilla scissor |
-| text | default font glyphs (vanilla atlases), `CharSequence` or `FormattedCharSequence` (style colour, bold, italic; no underline/strikethrough/obfuscation). `width(..)` = `Font.width`. Glyphs sampled sharp-bilinear (4 `texelFetch`): == nearest at integer px/texel, even columns at fractional scale |
+| text | default font glyphs (vanilla atlases; `font(id)` = another font for the `CharSequence` calls, until `font(null)` / next `begin`), `CharSequence` or `FormattedCharSequence` (style colour, bold, italic; no underline/strikethrough/obfuscation). `width(..)` = `Font.width`. Glyphs sampled sharp-bilinear (4 `texelFetch`): == nearest at integer px/texel, even columns at fractional scale |
 | `TextBuffer` | fixed capacity, never grows, appends past capacity dropped; number/clock/hex formatting without allocation |
 | vanilla in between | `suspend()` draws pending quads and restores GL; vanilla draws (items, entities); `resume()`. `applyTo(pose)` puts the canvas transform on a `PoseStack` |
 | targets | `CanvasTarget`: owned RGBA8 FBO, premultiplied alpha, rows upright for v0 = top. `begin(fbo, ..., topRowFirst = true)`: draw over a camera-rendered framebuffer, no clear |

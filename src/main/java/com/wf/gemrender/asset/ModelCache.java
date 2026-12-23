@@ -92,7 +92,11 @@ public final class ModelCache<T> {
      * Production form: loads on the pool, visible behind the import's render-thread calls.
      */
     public static <T> ModelCache<T> rendered(String name, Loader<T> loader, Disposer<T> disposer) {
-        return new ModelCache<>(name, loader, disposer, Pool.LOADERS, RenderThread::later);
+        return rendered(name, loader, disposer, Pool.LOADERS);
+    }
+
+    public static <T> ModelCache<T> rendered(String name, Loader<T> loader, Disposer<T> disposer, Executor executor) {
+        return new ModelCache<>(name, loader, disposer, executor, RenderThread::later);
     }
 
     public Handle<T> handle(ResourceLocation id) {
