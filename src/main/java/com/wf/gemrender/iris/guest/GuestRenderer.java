@@ -22,6 +22,7 @@ import org.joml.Matrix4f;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.lwjgl.opengl.GL11C.GL_ALPHA;
 import static org.lwjgl.opengl.GL11C.GL_BLEND;
 import static org.lwjgl.opengl.GL11C.GL_EQUAL;
 import static org.lwjgl.opengl.GL11C.GL_LEQUAL;
@@ -30,6 +31,7 @@ import static org.lwjgl.opengl.GL11C.GL_ZERO;
 import static org.lwjgl.opengl.GL11C.GL_ONE;
 import static org.lwjgl.opengl.GL11C.GL_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.opengl.GL11C.GL_SRC_ALPHA;
+import static org.lwjgl.opengl.GL11C.GL_TEXTURE_2D;
 import static org.lwjgl.opengl.GL11C.glEnable;
 import static org.lwjgl.opengl.GL14C.GL_FUNC_ADD;
 import static org.lwjgl.opengl.GL14C.GL_MAX;
@@ -38,6 +40,7 @@ import static org.lwjgl.opengl.GL14C.glBlendFuncSeparate;
 import static org.lwjgl.opengl.GL20C.glUniform1i;
 import static org.lwjgl.opengl.GL20C.glUniform4f;
 import static org.lwjgl.opengl.GL30C.GL_FRAMEBUFFER;
+import static org.lwjgl.opengl.GL33C.GL_TEXTURE_SWIZZLE_A;
 
 /**
  * Draws a direct pass through the pack: the program Iris would pick for the vanilla entity render type, bound and
@@ -163,9 +166,25 @@ final class GuestRenderer {
         }
         GlStateManager._depthMask(true);
         cull(cull);
+        // TODO per-pixel glow: packs take emission from LabPBR specular only; the whole slot is full bright.
+        if (batch.emissionMask()) {
+            alpha(batch.texture(), GL_ONE);
+        }
         ExtendedShader shader = apply(program, batch, frame);
         batch.draw();
         shader.clear();
+        if (batch.emissionMask()) {
+            alpha(batch.texture(), GL_ALPHA);
+        }
+    }
+
+    /** What a sample of {@code texture} returns as alpha. */
+    private static void alpha(ResourceLocation texture, int source) {
+        GlStateManager._bindTexture(Minecraft.getInstance()
+                .getTextureManager()
+                .getTexture(texture)
+                .getId());
+        GlStateManager._texParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, source);
     }
 
     private static ExtendedShader apply(GuestProgram program, DirectGuest.Batch batch, Frame frame) {

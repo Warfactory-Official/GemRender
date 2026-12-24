@@ -43,6 +43,9 @@ public interface DirectGuest {
         @Nullable
         TextureAtlasSprite sprite();
 
+        /** {@link TextureSlots#emissionMask}: alpha of {@link #texture} is no opacity. */
+        boolean emissionMask();
+
         int instances();
 
         /** Guest VAO: locations 0..14 as {@code direct.vert}, 15 = {@code ResidentMesh} extras. */

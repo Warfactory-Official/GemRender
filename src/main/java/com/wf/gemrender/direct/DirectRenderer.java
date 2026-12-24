@@ -324,6 +324,7 @@ public final class DirectRenderer {
             int textureSlot = !multi ? 0 : texture != null ? DirectTextures.slot(texture) : part.materialSlot();
             Batch batch = merge && textureSlot != 0 && !part.mesh()
                     .morphed() ? queue.merged(part, translucent) : queue.batch(part, texture, sprite, translucent);
+            batch.emissionMask = partLight != EMISSIVE && (partLight & MASKED) != 0;
             write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase,
                     textureSlot, sprite);
         }
@@ -1181,6 +1182,7 @@ public final class DirectRenderer {
         private final int slot;
         /** Reskins: every part of this mesh + material, texture per record; {@link #part} = the first. */
         private final boolean merged;
+        private boolean emissionMask;
 
         Batch(ResidentModel.Part part, @Nullable ResourceLocation texture, @Nullable TextureAtlasSprite sprite,
               boolean translucent, int slot, boolean merged) {
@@ -1191,6 +1193,11 @@ public final class DirectRenderer {
             this.slot = slot;
             this.merged = merged;
             this.instances = MemoryUtil.memAlloc(16 * ResidentMesh.INSTANCE_STRIDE);
+        }
+
+        @Override
+        public boolean emissionMask() {
+            return emissionMask;
         }
 
         /** Multi program: texture bound per run (not in a {@link DirectTextures} array). */
