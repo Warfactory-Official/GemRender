@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.api.model.Model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 
 import static org.lwjgl.opengl.GL15C.*;
@@ -23,7 +24,8 @@ final class ResidentModel {
         this.parts = parts;
     }
 
-    static ResidentModel upload(GemRenderGltfModel model) {
+    /** {@code encoded}: meshes staged off-thread, the rest encoded here. */
+    static ResidentModel upload(GemRenderGltfModel model, Map<MeshGeometry, ResidentMesh.Encoded> encoded) {
         int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int previousArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         int previousIndex = glGetInteger(GL_ELEMENT_ARRAY_BUFFER_BINDING);
@@ -46,11 +48,11 @@ final class ResidentModel {
                     continue;
                 }
 
-                parts.add(part(model, gltfMesh.geometry(), material, null));
+                parts.add(part(model, gltfMesh.geometry(), encoded, material, null));
             }
 
             for (GemRenderGltfModel.SlotMesh slot : model.slotMeshes()) {
-                parts.add(part(model, slot.mesh().geometry(), DirectMaterial.of(slot.material()), slot.slot()));
+                parts.add(part(model, slot.mesh().geometry(), encoded, DirectMaterial.of(slot.material()), slot.slot()));
             }
 
             if (skipped > 0) {
@@ -68,9 +70,10 @@ final class ResidentModel {
     }
 
     /** Unmorphed => the shared mesh's boxes (merged batches outlive a reskin's part); morphed => the model's. */
-    private static Part part(GemRenderGltfModel model, MeshGeometry geometry, DirectMaterial material,
+    private static Part part(GemRenderGltfModel model, MeshGeometry geometry,
+                             Map<MeshGeometry, ResidentMesh.Encoded> encoded, DirectMaterial material,
                              @Nullable String slot) {
-        ResidentMesh mesh = ResidentMesh.upload(geometry);
+        ResidentMesh mesh = ResidentMesh.upload(geometry, encoded.get(geometry));
         long boxes = !InstanceCull.available() ? 0L : mesh.morphed() ? InstanceCull.register(geometry, model.bounds())
                 : mesh.boxes();
         return new Part(mesh, material, slot, (int) (boxes >>> 32), (int) boxes);

@@ -131,11 +131,11 @@ final class InstanceCull {
      * (they carry morph extents).
      */
     static long register(MeshGeometry geometry, SkinnedBounds model) {
-        int vertices = geometry.vertexCount();
-        if (vertices == 0) {
-            return 0L;
-        }
-        SkinnedBounds bounds = morphed(geometry) ? model : partBounds(geometry);
+        return geometry.vertexCount() == 0 ? 0L : register(morphed(geometry) ? model : partBounds(geometry));
+    }
+
+    /** An unmorphed mesh's {@link #partBounds}. */
+    static long register(SkinnedBounds bounds) {
         int count = bounds.size();
         if (count == 0) {
             return 0L;
@@ -176,7 +176,7 @@ final class InstanceCull {
         }
     }
 
-    private static boolean morphed(MeshGeometry geometry) {
+    static boolean morphed(MeshGeometry geometry) {
         for (int v = 0; v < geometry.vertexCount(); v++) {
             if (geometry.morphSet(v) != 0) {
                 return true;
@@ -185,8 +185,8 @@ final class InstanceCull {
         return false;
     }
 
-    /** {@link SkinnedBounds.Builder#add} over the uploaded vertex encoding. */
-    private static SkinnedBounds partBounds(MeshGeometry geometry) {
+    /** {@link SkinnedBounds.Builder#add} over the uploaded vertex encoding. Any thread. */
+    static SkinnedBounds partBounds(MeshGeometry geometry) {
         SkinnedBounds.Builder builder = new SkinnedBounds.Builder();
         for (int v = 0; v < geometry.vertexCount(); v++) {
             float x = geometry.position(v, 0);

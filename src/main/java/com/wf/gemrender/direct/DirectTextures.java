@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -89,16 +90,50 @@ final class DirectTextures {
         SLOTS.clear();
     }
 
+    /** {@link #slot} of {@code location} reads no file. */
+    static boolean known(ResourceLocation location) {
+        return SLOTS.getInt(location) >= 0 || registered(location);
+    }
+
+    private static boolean registered(ResourceLocation location) {
+        return ((TextureManagerAccessor) Minecraft.getInstance()
+                .getTextureManager()).gemrender$byPath()
+                .containsKey(location);
+    }
+
+    /** {@code decoded} as {@code location}'s layer unless it has one; closed. */
+    static void put(ResourceLocation location, Decoded decoded) {
+        try (decoded) {
+            if (!known(location)) {
+                SLOTS.put(location, place(decoded));
+            }
+        }
+    }
+
     private static int load(ResourceLocation location) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (((TextureManagerAccessor) minecraft.getTextureManager()).gemrender$byPath()
-                .containsKey(location)) {
+        if (registered(location)) {
             return 0;
         }
-        Optional<Resource> resource = minecraft.getResourceManager()
+        try (Decoded decoded = decode(location)) {
+            return decoded == null ? 0 : place(decoded);
+        }
+    }
+
+    record Decoded(NativeImage image, boolean blur, boolean clamp) implements AutoCloseable {
+        @Override
+        public void close() {
+            image.close();
+        }
+    }
+
+    /** Null => bind it instead. Any thread. */
+    @Nullable
+    static Decoded decode(ResourceLocation location) {
+        Optional<Resource> resource = Minecraft.getInstance()
+                .getResourceManager()
                 .getResource(location);
         if (resource.isEmpty()) {
-            return 0;
+            return null;
         }
         boolean blur = false;
         boolean clamp = false;
@@ -118,21 +153,26 @@ final class DirectTextures {
         //?}
         // FIXME 26.1: .mcmeta blur / clamp not read (nearest, repeat).
         try (InputStream in = resource.get()
-                .open(); NativeImage image = NativeImage.read(in)) {
-            if (image.format() != NativeImage.Format.RGBA) {
-                return 0;
-            }
-            int index = arrayFor(image.getWidth(), image.getHeight(), blur, clamp);
-            if (index < 0) {
-                return 0;
-            }
-            int layer = ARRAYS_BY_KEY.get(index)
-                    .add(image);
-            return (index + 1) << 16 | layer;
+                .open()) {
+            return new Decoded(NativeImage.read(in), blur, clamp);
         } catch (IOException e) {
             GemRender.LOGGER.warn("Could not read {} for the direct path; bound instead", location, e);
+            return null;
+        }
+    }
+
+    private static int place(Decoded decoded) {
+        NativeImage image = decoded.image;
+        if (image.format() != NativeImage.Format.RGBA) {
             return 0;
         }
+        int index = arrayFor(image.getWidth(), image.getHeight(), decoded.blur, decoded.clamp);
+        if (index < 0) {
+            return 0;
+        }
+        int layer = ARRAYS_BY_KEY.get(index)
+                .add(image);
+        return (index + 1) << 16 | layer;
     }
 
     private static int arrayFor(int width, int height, boolean blur, boolean clamp) {

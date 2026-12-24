@@ -3,6 +3,7 @@ package com.wf.gemrender.direct;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
+import com.wf.gemrender.gltf.MeshGeometry;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.IdentityHashMap;
@@ -14,8 +15,17 @@ final class ResidentModels {
     private ResidentModels() {
     }
 
+    static boolean resident(GemRenderGltfModel model) {
+        return RESIDENT.containsKey(model);
+    }
+
     @Nullable
     static ResidentModel get(GemRenderGltfModel model) {
+        return get(model, Map.of());
+    }
+
+    @Nullable
+    static ResidentModel get(GemRenderGltfModel model, Map<MeshGeometry, ResidentMesh.Encoded> encoded) {
         RenderSystem.assertOnRenderThread();
 
         ResidentModel resident = RESIDENT.get(model);
@@ -24,7 +34,7 @@ final class ResidentModels {
         }
 
         try {
-            resident = ResidentModel.upload(model);
+            resident = ResidentModel.upload(model, encoded);
         } catch (RuntimeException e) {
             GemRender.LOGGER.error("Could not make a model resident for the direct path; it will not draw "
                     + "as an item until the next resource reload", e);
@@ -43,6 +53,7 @@ final class ResidentModels {
     /** Frees one model's GPU meshes (a model built at run time, never reloaded); render thread. */
     static void free(GemRenderGltfModel model) {
         RenderSystem.assertOnRenderThread();
+        DirectStaging.cancel(model);
         ResidentModel resident = RESIDENT.remove(model);
         if (resident != null) {
             resident.delete();

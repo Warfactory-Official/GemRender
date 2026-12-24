@@ -293,9 +293,9 @@ public final class ModelCache<T> {
      * will not close.
      */
     private static final class Pool {
-        static final Executor LOADERS = admitted(Executors.newFixedThreadPool(
-                Hardware.HERE.workers("gemrender.modelLoaders", 1.0,
-                        Hardware.HERE.pick("gemrender.modelLoadersMax", Hardware.HERE.heap(), 4, 12, 64)),
+        static final int WIDTH = Hardware.HERE.workers("gemrender.modelLoaders", 1.0,
+                Hardware.HERE.pick("gemrender.modelLoadersMax", Hardware.HERE.heap(), 4, 12, 64));
+        static final Executor LOADERS = admitted(Executors.newFixedThreadPool(WIDTH,
                 new ThreadFactory() {
                     private final AtomicInteger counter = new AtomicInteger();
 
@@ -310,7 +310,7 @@ public final class ModelCache<T> {
 
         private static Executor admitted(ExecutorService pool) {
             return work -> pool.execute(() -> {
-                Admission.enter();
+                Admission.enter(WIDTH);
                 try {
                     work.run();
                 } finally {

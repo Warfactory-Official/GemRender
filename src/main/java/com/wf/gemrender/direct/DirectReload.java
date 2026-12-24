@@ -5,6 +5,7 @@ public final class DirectReload {
     }
 
     public static void run() {
+        DirectStaging.clear();
         ResidentModels.freeAll();
         InstanceCull.freeAll();
         DirectRenderer.freeAll();

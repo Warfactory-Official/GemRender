@@ -1,5 +1,6 @@
 package com.wf.gemrender.render;
 
+import com.wf.gemrender.direct.DirectStaging;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -18,5 +19,6 @@ public final class FrameBoundary {
                 .endFrame();
         FrameCost.getInstance()
                 .endFrame();
+        DirectStaging.frame();
     }
 }

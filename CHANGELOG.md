@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `DirectStaging.ready(model)`: a model's first direct draw decodes its textures and encodes its meshes off the render
+  thread and uploads them 2 ms per frame. Item slots that ask first no longer stall a creative tab.
+- At most half the model loader pool runs while a level is open.
+
 ## 0.2.1
 
 - SVG assets load off the model loader pool: HUD icons no longer wait for the startup model queue.

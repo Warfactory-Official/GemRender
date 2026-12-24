@@ -880,7 +880,7 @@ public final class DirectRenderer {
         return multiReady() ? DirectProgram.multi() : DirectProgram.getInstance();
     }
 
-    private static boolean multiReady() {
+    static boolean multiReady() {
         if (multiSupport == 0) {
             multiSupport = DirectProgram.multiSupported() ? 1 : -1;
         }

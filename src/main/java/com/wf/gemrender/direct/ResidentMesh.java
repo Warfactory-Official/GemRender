@@ -2,6 +2,8 @@ package com.wf.gemrender.direct;
 
 import com.wf.gemrender.gltf.MeshGeometry;
 import com.wf.gemrender.gltf.skin.BoneAttributeCodec;
+import com.wf.gemrender.gltf.skin.SkinnedBounds;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -35,6 +37,9 @@ final class ResidentMesh {
     /** Unmorphed: {@link InstanceCull#register}ed once for every user, packed first << 32 | count; 0 = none yet. */
     private long boxes;
     private boolean boxesRegistered;
+    /** Until {@link #boxes}; null => computed there. */
+    @Nullable
+    private SkinnedBounds bounds;
 
     private ResidentMesh(MeshGeometry geometry, int firstVertex, int vertexCount, int firstIndex, int indexCount) {
         this.geometry = geometry;
@@ -42,11 +47,7 @@ final class ResidentMesh {
         this.vertexCount = vertexCount;
         this.firstIndex = firstIndex;
         this.indexCount = indexCount;
-        boolean any = false;
-        for (int v = 0; v < vertexCount && !any; v++) {
-            any = geometry.morphSet(v) != 0;
-        }
-        this.morphed = any;
+        this.morphed = InstanceCull.morphed(geometry);
     }
 
     boolean morphed() {
@@ -56,7 +57,8 @@ final class ResidentMesh {
     /** Unmorphed mesh's cull boxes; {@link InstanceCull} available. */
     long boxes() {
         if (!boxesRegistered) {
-            boxes = InstanceCull.register(geometry, null);
+            boxes = bounds == null ? InstanceCull.register(geometry, null) : InstanceCull.register(bounds);
+            bounds = null;
             boxesRegistered = true;
         }
         return boxes;
@@ -64,70 +66,93 @@ final class ResidentMesh {
 
     /** Resident copy of {@code geometry}: an equal one already uploaded, else a new span. Render thread. */
     static ResidentMesh upload(MeshGeometry geometry) {
-        ResidentMesh shared = MeshArena.direct()
-                .shared(geometry);
+        return upload(geometry, null);
+    }
+
+    /** {@code encoded}: {@code geometry}'s, stays the caller's; null => encoded here. */
+    static ResidentMesh upload(MeshGeometry geometry, @Nullable Encoded encoded) {
+        MeshArena arena = MeshArena.direct();
+        ResidentMesh shared = arena.shared(geometry);
         if (shared != null) {
             shared.users++;
             return shared;
         }
+        if (encoded == null) {
+            try (Encoded own = encode(geometry)) {
+                return upload(geometry, own);
+            }
+        }
         int vertexCount = geometry.vertexCount();
         int indexCount = geometry.indexCount();
+        int firstVertex = arena.takeVertices(vertexCount);
+        int firstIndex = arena.takeIndices(indexCount);
+        arena.writeVertices(firstVertex, encoded.vertices);
+        arena.writeIndices(firstIndex, encoded.indices);
+        ResidentMesh mesh = new ResidentMesh(geometry, firstVertex, vertexCount, firstIndex, indexCount);
+        mesh.bounds = encoded.bounds;
+        arena.share(geometry, mesh);
+        return mesh;
+    }
 
-        ByteBuffer vertices = MemoryUtil.memAlloc(vertexCount * VERTEX_STRIDE);
-        IntBuffer indices = MemoryUtil.memAllocInt(indexCount);
-        try {
-            for (int v = 0; v < vertexCount; v++) {
-                int base = v * VERTEX_STRIDE;
-
-                vertices.putFloat(base, geometry.position(v, 0));
-                vertices.putFloat(base + 4, geometry.position(v, 1));
-                vertices.putFloat(base + 8, geometry.position(v, 2));
-
-                vertices.putFloat(base + 12, geometry.normal(v, 0));
-                vertices.putFloat(base + 16, geometry.normal(v, 1));
-                vertices.putFloat(base + 20, geometry.normal(v, 2));
-
-                vertices.putFloat(base + 24, geometry.texCoord(v, 0));
-                vertices.putFloat(base + 28, geometry.texCoord(v, 1));
-
-                for (int influence = 0; influence < BoneAttributeCodec.INFLUENCES; influence++) {
-                    int quantised = (int) (geometry.weightChannel(v, influence) * 255.0f);
-                    vertices.put(base + 32 + influence, (byte) quantised);
-                }
-
-                int packed = geometry.packedJoints(v);
-                vertices.putFloat(base + 36, (packed & 0xFFFF) / 256.0f);
-                vertices.putFloat(base + 40, ((packed >>> 16) & 0xFFFF) / 256.0f);
-
-                int morphSet = geometry.morphSet(v);
-                if (morphSet > 0xFF) {
-                    throw new IllegalArgumentException("morph set " + morphSet + " > 255");
-                }
-                // gl_VertexID includes the arena base vertex: mesh-local index carried here.
-                vertices.putInt(base + 44, morphSet == 0 ? 0 : morphSet | v << 8);
-                int argb = geometry.color(v);
-                vertices.put(base + 48, (byte) (argb >> 16));
-                vertices.put(base + 49, (byte) (argb >> 8));
-                vertices.put(base + 50, (byte) argb);
-                vertices.put(base + 51, (byte) (argb >>> 24));
-            }
-
-            for (int i = 0; i < indexCount; i++) {
-                indices.put(i, geometry.index(i));
-            }
-
-            MeshArena arena = MeshArena.direct();
-            int firstVertex = arena.takeVertices(vertexCount);
-            int firstIndex = arena.takeIndices(indexCount);
-            arena.writeVertices(firstVertex, vertices);
-            arena.writeIndices(firstIndex, indices);
-            ResidentMesh mesh = new ResidentMesh(geometry, firstVertex, vertexCount, firstIndex, indexCount);
-            arena.share(geometry, mesh);
-            return mesh;
-        } finally {
+    /** {@code bounds}: cull boxes, null => morphed or empty. */
+    record Encoded(ByteBuffer vertices, IntBuffer indices, @Nullable SkinnedBounds bounds) implements AutoCloseable {
+        @Override
+        public void close() {
             MemoryUtil.memFree(vertices);
             MemoryUtil.memFree(indices);
         }
+    }
+
+    /** Any thread. */
+    static Encoded encode(MeshGeometry geometry) {
+        int vertexCount = geometry.vertexCount();
+        int indexCount = geometry.indexCount();
+        SkinnedBounds bounds = vertexCount == 0 || InstanceCull.morphed(geometry) ? null
+                : InstanceCull.partBounds(geometry);
+        ByteBuffer vertices = MemoryUtil.memAlloc(vertexCount * VERTEX_STRIDE);
+        IntBuffer indices = MemoryUtil.memAllocInt(indexCount);
+        for (int v = 0; v < vertexCount; v++) {
+            int base = v * VERTEX_STRIDE;
+
+            vertices.putFloat(base, geometry.position(v, 0));
+            vertices.putFloat(base + 4, geometry.position(v, 1));
+            vertices.putFloat(base + 8, geometry.position(v, 2));
+
+            vertices.putFloat(base + 12, geometry.normal(v, 0));
+            vertices.putFloat(base + 16, geometry.normal(v, 1));
+            vertices.putFloat(base + 20, geometry.normal(v, 2));
+
+            vertices.putFloat(base + 24, geometry.texCoord(v, 0));
+            vertices.putFloat(base + 28, geometry.texCoord(v, 1));
+
+            for (int influence = 0; influence < BoneAttributeCodec.INFLUENCES; influence++) {
+                int quantised = (int) (geometry.weightChannel(v, influence) * 255.0f);
+                vertices.put(base + 32 + influence, (byte) quantised);
+            }
+
+            int packed = geometry.packedJoints(v);
+            vertices.putFloat(base + 36, (packed & 0xFFFF) / 256.0f);
+            vertices.putFloat(base + 40, ((packed >>> 16) & 0xFFFF) / 256.0f);
+
+            int morphSet = geometry.morphSet(v);
+            if (morphSet > 0xFF) {
+                MemoryUtil.memFree(vertices);
+                MemoryUtil.memFree(indices);
+                throw new IllegalArgumentException("morph set " + morphSet + " > 255");
+            }
+            // gl_VertexID includes the arena base vertex: mesh-local index carried here.
+            vertices.putInt(base + 44, morphSet == 0 ? 0 : morphSet | v << 8);
+            int argb = geometry.color(v);
+            vertices.put(base + 48, (byte) (argb >> 16));
+            vertices.put(base + 49, (byte) (argb >> 8));
+            vertices.put(base + 50, (byte) argb);
+            vertices.put(base + 51, (byte) (argb >>> 24));
+        }
+
+        for (int i = 0; i < indexCount; i++) {
+            indices.put(i, geometry.index(i));
+        }
+        return new Encoded(vertices, indices, bounds);
     }
 
     /** {@code count} records from instance {@code first} of {@code ring}, written and committed. */
