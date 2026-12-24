@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Direct level draws take vanilla's fog, glint fades with it. 26.1: none yet.
 - `DirectStaging.ready(model)`: a model's first direct draw decodes its textures and encodes its meshes off the render
   thread and uploads them 2 ms per frame. Item slots that ask first no longer stall a creative tab.
 - At most half the model loader pool runs while a level is open.

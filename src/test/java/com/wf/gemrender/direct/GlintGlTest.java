@@ -142,6 +142,12 @@ class GlintGlTest {
 
             int[] glint = draw(program, true);
             int[] base = draw(program, false);
+            glUniform4f(glGetUniformLocation(program, "_gr_fog"), -2, -1, 0, 1);
+            glUniform4f(glGetUniformLocation(program, "_gr_fogColour"), 0, 0, 1, 1);
+            int[] foggedGlint = draw(program, true);
+            int[] fogged = draw(program, false);
+            glUniform4f(glGetUniformLocation(program, "_gr_fog"), 1.0e6f, 2.0e6f, 1, 1);
+            assertThat(draw(program, false)).as("nearer than the fog").isEqualTo(base);
             assertThat(glGetError()).isEqualTo(GL_NO_ERROR);
 
             for (int y = 0; y < SIZE; y++) {
@@ -153,6 +159,10 @@ class GlintGlTest {
                                 .isEqualTo(0xFF7F_407F);
                         assertThat(base[at]).as("base %d,%d", x, y)
                                 .isEqualTo(0xFF40_4040);
+                        assertThat(fogged[at]).as("fog %d,%d", x, y)
+                                .isEqualTo(0xFFFF_0000);
+                        assertThat(foggedGlint[at] & 0xFFFFFF).as("fogged glint %d,%d", x, y)
+                                .isZero();
                     } else {
                         assertThat(glint[at]).as("cut %d,%d", x, y)
                                 .isZero();

@@ -616,6 +616,11 @@ public final class DirectRenderer {
             Vector3f[] lights = DirectVanilla.lightDirections();
             program.lightDirections(lights[0], lights[1]);
             SightFocus.apply(program, pass == DirectPass.HAND);
+            if (pass == DirectPass.LEVEL) {
+                program.fog();
+            } else {
+                program.fogOff();
+            }
 
             GlStateManager._enableDepthTest();
             GlStateManager._depthFunc(GL_LEQUAL);

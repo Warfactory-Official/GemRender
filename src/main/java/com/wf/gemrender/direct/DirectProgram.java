@@ -3,6 +3,7 @@ package com.wf.gemrender.direct;
 import com.wf.gemrender.Ids;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.light.LightShaders;
 import com.wf.gemrender.render.BoneBuffer;
@@ -68,6 +69,9 @@ final class DirectProgram {
     private int focusBLoc;
     private int focusCLoc;
     private int drawBaseLoc;
+    private int fogLoc;
+    private int fogColourLoc;
+    private int fogUpLoc;
 
     private boolean created;
     private boolean failed;
@@ -177,6 +181,9 @@ final class DirectProgram {
             focusBLoc = glGetUniformLocation(program, "_gr_focusB");
             focusCLoc = glGetUniformLocation(program, "_gr_focusC");
             drawBaseLoc = glGetUniformLocation(program, "_gr_drawBase");
+            fogLoc = glGetUniformLocation(program, "_gr_fog");
+            fogColourLoc = glGetUniformLocation(program, "_gr_fogColour");
+            fogUpLoc = glGetUniformLocation(program, "_gr_fogUp");
 
             GlStateManager._glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "_gr_atlas"), DirectRenderer.UNIT_ATLAS);
@@ -235,6 +242,27 @@ final class DirectProgram {
     void lightDirections(Vector3f light0, Vector3f light1) {
         glUniform3f(light0Loc, light0.x(), light0.y(), light0.z());
         glUniform3f(light1Loc, light1.x(), light1.y(), light1.z());
+    }
+
+    /** Vanilla's fog as the level's entities get it. */
+    void fog() {
+        //? if <26.1 {
+        float[] colour = RenderSystem.getShaderFogColor();
+        glUniform4f(fogLoc, RenderSystem.getShaderFogStart(), RenderSystem.getShaderFogEnd(),
+                RenderSystem.getShaderFogShape().getIndex(), 1);
+        glUniform4f(fogColourLoc, colour[0], colour[1], colour[2], colour[3]);
+        //?}
+        // TODO 26.1: fog lives in a uniform buffer.
+        //? if <1.21 {
+        /*Vector3f up = RenderSystem.getInverseViewRotationMatrix().getRow(1, new Vector3f());
+        glUniform3f(fogUpLoc, up.x(), up.y(), up.z());
+        *///?} else {
+        glUniform3f(fogUpLoc, 0, 1, 0);
+        //?}
+    }
+
+    void fogOff() {
+        glUniform4f(fogLoc, 0, 0, 0, 0);
     }
 
     void alphaCutoff(float cutoff) {

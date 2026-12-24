@@ -53,6 +53,12 @@ uniform sampler2D _gr_sceneDepth;
 uniform float _gr_znear;
 uniform float _gr_zfar;
 
+// start, end, FogShape index, on
+uniform vec4 _gr_fog;
+uniform vec4 _gr_fogColour;
+// World up in the space of _gr_posedPos.
+uniform vec3 _gr_fogUp;
+
 uniform bool _gr_opaquePass;
 uniform bool _gr_outline;
 uniform bool _gr_glint;
@@ -91,6 +97,18 @@ layout(location = 1) out vec4 _grl_irOut;
 const float GR_MASKED_BELOW = -2.0;
 const float GR_MASKED_OFFSET = 4.0;
 
+float _gr_fogged(vec3 at) {
+    if (_gr_fog.w == 0.0) {
+        return 0.0;
+    }
+    float d = length(at);
+    if (_gr_fog.z != 0.0) {
+        float y = dot(at, _gr_fogUp);
+        d = max(length(at - y * _gr_fogUp), abs(y));
+    }
+    return (d < _gr_fog.y ? smoothstep(_gr_fog.x, _gr_fog.y, d) : 1.0) * _gr_fogColour.a;
+}
+
 void main() {
 #ifdef GEMRENDER_LIGHTS
     gemrender_lightPrepare(_gr_lightPos);
@@ -125,7 +143,7 @@ void main() {
             discard;
         }
         // Blend (SRC_COLOR, ONE): zero leaves the other targets as they are.
-        _gr_fragColor = vec4(glint.rgb * _gr_glintAlpha, glint.a);
+        _gr_fragColor = vec4(glint.rgb * _gr_glintAlpha * (1.0 - _gr_fogged(_gr_posedPos)), glint.a);
         _gr_rearOut = vec4(0.0);
         return;
     }
@@ -174,6 +192,7 @@ void main() {
     vec4 overlay = texture(_gr_overlayTex, _gr_overlayCoord);
     lit = mix(overlay.rgb, lit, overlay.a);
 
+    lit = mix(lit, _gr_fogColour.rgb, _gr_fogged(_gr_posedPos));
     _gr_fragColor = vec4(lit, _gr_opaquePass ? 1.0 : colour.a);
     _gr_rearOut = vec4(rearMask, 0.0, 0.0, 1.0);
 }
