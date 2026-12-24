@@ -8,6 +8,7 @@ import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
@@ -24,7 +25,8 @@ public final class IrisGuest implements DirectGuest {
 
     @Override
     public boolean active() {
-        return Iris.getPipelineManager()
+        // Iris keeps the last world's pipeline on the title screen, where nothing composites its targets
+        return Minecraft.getInstance().level != null && Iris.getPipelineManager()
                 .getPipelineNullable() instanceof IrisRenderingPipeline;
     }
 
