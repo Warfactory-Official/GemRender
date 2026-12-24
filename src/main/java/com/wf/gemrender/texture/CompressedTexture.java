@@ -22,13 +22,19 @@ public final class CompressedTexture extends AbstractTexture {
     private final int width;
     private final int height;
     private final int glFormat;
+    private final int bands;
     private byte[] blocks;
 
-    public CompressedTexture(BlockCompressor.Blocks compressed) {
+    public CompressedTexture(BlockCompressor.Blocks compressed, int bands) {
         this.width = compressed.width();
         this.height = compressed.height();
         this.glFormat = compressed.glFormat();
         this.blocks = compressed.data();
+        this.bands = bands;
+    }
+
+    public int bands() {
+        return bands;
     }
 
     public int width() {

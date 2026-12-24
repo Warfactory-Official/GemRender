@@ -151,7 +151,8 @@ public final class GltfImporter {
         Map<Map.Entry<String, GltfMaterial>, List<MeshGeometry>> bySlot = new LinkedHashMap<>();
         int maxInfluences = 0;
         Set<ResourceLocation> masks = new LinkedHashSet<>();
-        boolean allPbr = true;
+        int offSheet = atlas != null && (atlas.painted() || atlas.variants()
+                .size() > 1) ? GltfMaterial.OFF_SHEET : 1;
 
         for (Primitive primitive : primitives) {
             boolean atlased = primitive.slot() == null && atlas != null && atlas.contains(primitive.maps());
@@ -171,7 +172,9 @@ public final class GltfImporter {
                     morphExtent(primitive.targets(), geometry.vertexCount()));
 
             if (primitive.slot() != null) {
-                bySlot.computeIfAbsent(Map.entry(primitive.slot(), primitive.material()), key -> new ArrayList<>())
+                GltfMaterial material = primitive.material()
+                        .onTexture(primitive.texture(), offSheet);
+                bySlot.computeIfAbsent(Map.entry(primitive.slot(), material), key -> new ArrayList<>())
                         .add(geometry);
                 continue;
             }
@@ -181,20 +184,20 @@ public final class GltfImporter {
                     : resolved.computeIfAbsent(swaps.getOrDefault(primitive.texture(), primitive.texture()),
                     key -> ModelTextures.materialTexture(key, ownedTextures));
 
-            boolean banded = atlased && atlas.bands() > 1;
+            int bands = !atlased ? offSheet
+                    : primitive.material().banded() || atlas.painted() ? atlas.bands() : 1;
             if (atlased && primitive.maps()
                     .paint() != null) {
                 masks.add(primitive.maps()
                         .paint());
             }
             if (primitive.material()
-                    .pbr() && !banded) {
+                    .banded() && bands < 2) {
                 GemRender.LOGGER.warn("{} wants PBR maps but its sheet has no bands; drawing base colour only",
                         primitive.texture());
             }
             GltfMaterial material = primitive.material()
-                    .onTexture(texture, banded);
-            allPbr &= material.pbr();
+                    .onTexture(texture, bands);
             byMaterial.computeIfAbsent(material, key -> new ArrayList<>())
                     .add(geometry);
         }
@@ -247,10 +250,7 @@ public final class GltfImporter {
         GemRenderGltfModel converted = new GemRenderGltfModel(new SimpleModel(meshes), layout, bounds.build(),
                 morphLayout, animations, atlas == null ? null : atlas.texture(), ownedTextures,
                 atlas == null ? List.of(VariantUv.NONE)
-                        : atlas.variants(), masks.isEmpty() || !allPbr ? -1 : paintReference(masks), slotMeshes);
-        if (!masks.isEmpty() && !allPbr) {
-            GemRender.LOGGER.warn("{} has a paint mask but a mesh outside the banded sheet; not paintable", source);
-        }
+                        : atlas.variants(), masks.isEmpty() ? -1 : paintReference(masks), slotMeshes);
 
         GemRender.LOGGER.info(
                 "Loaded glTF {}: {} palette slots ({} nodes + {} skinned joints in {} skins), "
@@ -424,6 +424,11 @@ public final class GltfImporter {
         for (Map.Entry<MaterialMaps, Boolean> entry : eligible.entrySet()) {
             if (entry.getValue()) {
                 stitch.add(entry.getKey());
+            } else if (entry.getKey()
+                    .paint() != null) {
+                GemRender.LOGGER.error("{}: geometry uses {} outside [0,1], so it has to wrap and its paint mask "
+                        + "is lost", source, entry.getKey()
+                        .baseColor());
             } else {
                 GemRender.LOGGER.info("Not atlasing {}: geometry uses it outside [0,1], so it has to wrap",
                         entry.getKey()
@@ -517,7 +522,7 @@ public final class GltfImporter {
         };
 
         return new GltfMaterial(maps.baseColor(), mode, v2.getAlphaCutoff(), v2.isDoubleSided(),
-                maps.pbr());
+                maps.bands());
     }
 
     private static MaterialMaps maps(MaterialModel materialModel) {

@@ -10,8 +10,7 @@ uniform vec3 _gr_light1;
 flat in int _gr_array;
 flat in float _gr_layer;
 flat in float _gr_cutoff;
-// Sheet bands: base, surface, emissive (rgb = emission, a = paint coverage).
-flat in int _gr_band;
+flat in int _gr_sheetBands;
 uniform sampler2DArray _gr_arrays[16];
 
 // Constant indices: valid whether or not the array index is dynamically uniform.
@@ -39,14 +38,13 @@ vec4 _gr_sampleAtlas(vec2 uv) {
 }
 #define GR_ATLAS(uv) _gr_sampleAtlas(uv)
 #define GR_CUTOFF _gr_cutoff
-#define GR_BANDED (_gr_band != 0)
+#define GR_BANDS _gr_sheetBands
 #else
 uniform float _gr_alphaCutoff;
-// Sheet bands: base, surface, emissive (rgb = emission, a = paint coverage).
-uniform bool _gr_banded;
+uniform int _gr_bands;
 #define GR_ATLAS(uv) texture(_gr_atlas, uv)
 #define GR_CUTOFF _gr_alphaCutoff
-#define GR_BANDED _gr_banded
+#define GR_BANDS _gr_bands
 #endif
 
 // Blended parts of the level pass: tested against the depth taken before translucent terrain (water writes depth).
@@ -79,8 +77,8 @@ flat in int _gr_paintReference;
 in vec3 _gr_lightPos;
 #endif
 
-// Coverage lives in the emissive band's alpha; paintable models are banded (3 bands).
-const float GR_EMISSIVE_BAND = 2.0 / 3.0;
+// Last sheet band: rgb = emission (3 bands), a = paint coverage.
+#define GR_LAST_BAND vec2(0.0, 1.0 - 1.0 / float(GR_BANDS))
 
 layout(location = 0) out vec4 _gr_fragColor;
 // Hand layer only: rear-sight weight in r (unbound draw buffer elsewhere).
@@ -106,9 +104,9 @@ void main() {
         glow = colour.a;
         colour.a = 1.0;
     }
-    if (_gr_paintLayer >= 0) {
+    if (_gr_paintLayer >= 0 && GR_BANDS > 1) {
         vec4 paint = gemrender_paint(_gr_paintLayer, _gr_paintCoord,
-                GR_ATLAS(_gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).a);
+                GR_ATLAS(_gr_texCoord + GR_LAST_BAND).a);
         vec3 reference = gemrender_unpackPaint(_gr_paintReference).rgb;
         vec3 repainted = min(vec3(1.0), colour.rgb * paint.rgb / max(reference, vec3(1.0 / 255.0)));
         colour.rgb = mix(colour.rgb, repainted, paint.a);
@@ -141,7 +139,7 @@ void main() {
 
     vec3 lit = colour.rgb;
     float rearMask = 0.0;
-    vec3 emission = GR_BANDED ? GR_ATLAS(_gr_texCoord + vec2(0.0, GR_EMISSIVE_BAND)).rgb : vec3(0.0);
+    vec3 emission = GR_BANDS == 3 ? GR_ATLAS(_gr_texCoord + GR_LAST_BAND).rgb : vec3(0.0);
     // Emissive: light coord < 0.
     if (lightCoord.x >= 0.0) {
         float light0 = max(0.0, dot(normalize(_gr_light0), _gr_shadeNormal));

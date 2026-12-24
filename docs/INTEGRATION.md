@@ -178,10 +178,17 @@ stack, so a gun can wear one camo in the hand and another in the inventory.
 **What it costs.** One addition in the vertex shader and 8 bytes on the instance. No second sampler, no
 second material, no second draw: nine copies of a model in three skins is one draw and one palette.
 
-**The ceiling is the sheet.** Every variant is a full copy of the model's textures, and the packer
-declines rather than exceeding 4096 pixels – it logs what did not fit and the model imports unatlased.
-A 64x64 texture leaves room for dozens; a model whose sheet is already 1028x3084 has room for three. A
-PBR sheet is three times as tall before any of this, so variants tile across it rather than down.
+**The ceiling is the sheet.** Every variant is a full copy of the model's textures.
+
+| Sheet (compressed; RGBA8: a quarter of the texels) | Stored |
+|---|---|
+| within 8192 px per side (RGBA8: 4096) | every variant full size |
+| else within the device's limit (at most 16384 px) and 64 MB | every variant full size |
+| else within that and 96 MB | variant 0 full size, the others half |
+| else | textures shrunk until one of the last two fits; WARN |
+
+- `VariantUv.u >= 4` = half-size tile. Pass `u`, `v` on unchanged; arithmetic on them FORBIDDEN.
+- Material with uvs outside [0,1] => own texture beside the sheet, no variant, no paint.
 
 **Every variant's textures have to be the same size as variant 0's**, because they share one packed
 layout. A skin of another size throws at import with both sizes named. That is deliberate: dropping it
@@ -224,7 +231,8 @@ DirectRenderer.submitPalette(gltf, palette, morphs, pose, light, overlay, argb, 
 - Variant base `X` => mask `X_paint` if present, else the model's.
 - `<mask>_solid.png` (optional): red >= 128 => paint's mean colour (top mip) instead of its pattern, shading kept.
 - Atlas byte: emissive alpha = `120c` solid, `136 + 119c` pattern; nearest-sampled, 121..135 gap absorbs BC7 error.
-- `paintable()` false (no mask, or a mesh off the banded sheet) => painting draws garbage.
+- `paintable()` false (no mask on the sheet) => painting draws garbage. Mask on a wrapping material => ERROR in the log.
+- Cheapest painted sheet: every material metallic 0, roughness 1, no normal / metallic-roughness map, no emission => 2 bands instead of 3.
 - Shader pack => fragment stage dropped => painted vertex outputs reach the pack raw. Skip paint there.
 - Painted => instance tint rgb ignored (overlay carries the reference); alpha kept.
 - `PaintArray.clear()` on reload invalidates every `Paint`. Layers `-Dgemrender.paintsize` (512)^2, unit 19.
@@ -258,7 +266,7 @@ under the instance directory and the encode only ever happens on the launch that
 sheet. The same atlas costs **16 ms** on every launch after that.
 
 Entries are named by a hash of the pixels, so nothing has to be invalidated: a pack that changes a
-texture stitches a different sheet and asks a different question. The directory is capped at 512 MB
+texture stitches a different sheet and asks a different question. The directory is capped at 2 GB
 and evicts least-recently-used; `-Dgemrender.blockcache=<MB>` changes the cap, and `0` switches the
 cache off. Deleting the directory is always safe.
 

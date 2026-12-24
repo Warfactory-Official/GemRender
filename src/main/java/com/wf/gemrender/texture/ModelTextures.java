@@ -129,6 +129,7 @@ public final class ModelTextures {
     }
 
     public static void release(ResourceLocation id) {
+        ModelAtlas.cancelUpgrade(id);
         Minecraft.getInstance()
                 .getTextureManager()
                 .release(id);

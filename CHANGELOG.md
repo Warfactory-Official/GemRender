@@ -5,6 +5,21 @@
 - `DirectStaging.ready(model)`: a model's first direct draw decodes its textures and encodes its meshes off the render
   thread and uploads them 2 ms per frame. Item slots that ask first no longer stall a creative tab.
 - At most half the model loader pool runs while a level is open.
+- Painted sheets: BC7 (was RGBA8), and no surface band where every material is metallic 0, roughness 1 without normal
+  map or emission. Three 1024 px variants: 36 -> 6 MB.
+- Sheet limit 8192 px per side for compressed sheets (4096 with a normal or metallic-roughness map).
+- A sheet with paint or variants is never refused for its size. Past the limit: up to 16384 px and 64 MB with every
+  variant at full size; else the first at full size and the others at half, up to 96 MB; else shrunk to fit.
+- Paint and variants on a model whose other materials wrap: those materials ignore both.
+- Texture-slot meshes ignore the instance's variant.
+- A model with a paint mask and an unmasked second texture (interior sheet) is paintable.
+- A paint mask that cannot be used is an ERROR naming the model.
+- Texture-slot meshes ignore the instance's paint on the direct path.
+- LabPBR maps for compressed sheets under Iris; 1x1 for sheets without a surface band.
+- Block cache cap 512 MB -> 2 GB.
+- Sheet missing from the block cache: model draws at once with an uncompressed preview (longer side ~2048 px), full
+  sheet swapped in when encoded. Was invisible until then: up to minutes on a first launch.
+- Gaps between atlas cells are zeroed: uninitialised memory there could change the block cache key.
 
 ## 0.2.1
 

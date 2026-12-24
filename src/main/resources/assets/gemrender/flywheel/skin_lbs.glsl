@@ -3,6 +3,11 @@ const int GEMRENDER_FLOATS_PER_MATRIX = 16;
 
 uniform samplerBuffer _gemrender_bones;
 
+// VariantUv: offset.x >= 4 => tile at half size.
+vec2 gemrender_variantUv(vec2 uv, vec2 offset) {
+    return offset.x < 4.0 ? uv + offset : uv * 0.5 + (offset - vec2(4.0, 0.0));
+}
+
 void gemrender_unpackJoints(vec2 packedJoints, out int joints[GEMRENDER_INFLUENCES]) {
     int lo = int(packedJoints.x * 256.0);
     int hi = int(packedJoints.y * 256.0);

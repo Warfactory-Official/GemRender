@@ -47,6 +47,21 @@ public record MaterialMaps(@Nullable ResourceLocation baseColor, @Nullable Resou
                 || emissiveG > 0.0f || emissiveB > 0.0f;
     }
 
+    /** A normal or metallic-roughness texture: per-texel data, kept out of block compression. */
+    public boolean surfaceMapped() {
+        return normal != null || metallicRoughness != null;
+    }
+
+    /** Sheet bands this material needs: 1, {@link SurfaceBake#PAINTED_BANDS} or {@link SurfaceBake#BANDS}. */
+    public int bands() {
+        if (!pbr()) {
+            return 1;
+        }
+        boolean inert = !surfaceMapped() && metallicFactor == 0.0f && roughnessFactor == 1.0f && emissive == null
+                && emissiveR == 0.0f && emissiveG == 0.0f && emissiveB == 0.0f;
+        return inert ? SurfaceBake.PAINTED_BANDS : SurfaceBake.BANDS;
+    }
+
     public MaterialMaps swapped(Map<ResourceLocation, ResourceLocation> swaps) {
         if (swaps.isEmpty()) {
             return this;

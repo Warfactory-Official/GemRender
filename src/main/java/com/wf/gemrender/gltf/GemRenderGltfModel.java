@@ -19,9 +19,7 @@ import java.util.Map;
  * An imported asset: one Flywheel {@link Model}, plus its palette layout, bounds, morphs and clips.
  *
  * <p>{@code paintReference}: {@code 0xRRGGBB} the masked texels were painted in (coverage-weighted mean of
- * the masks' rgb), or -1 = not paintable: no mask, or a mesh outside the PBR material, the only one that
- * reads {@link com.wf.gemrender.render.GemRenderInstance#paint}. Painting a non-paintable model draws
- * garbage.
+ * the masks' rgb), or -1 = not paintable: no mask on the sheet. Painting a non-paintable model draws garbage.
  *
  * <p>{@code slotMeshes}: primitives whose material names a texture slot ({@code extras.textureSlot}); outside
  * {@link #model} (world path draws none), direct path only, texture bound per submit

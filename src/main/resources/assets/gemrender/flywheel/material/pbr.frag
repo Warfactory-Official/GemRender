@@ -1,5 +1,5 @@
 #include "flywheel:internal/diffuse.glsl"
-#include "gemrender:paint.glsl"
+#include "gemrender:paint_material.glsl"
 
 const float GEMRENDER_BANDS = 3.0;
 const float GEMRENDER_BAND = 1.0 / GEMRENDER_BANDS;
@@ -39,14 +39,7 @@ void flw_materialFragment() {
     vec4 emissiveCoverage = texture(flw_diffuseTex, vec2(uv.x, uv.y + 2.0 * GEMRENDER_BAND));
     vec3 emissive = emissiveCoverage.rgb;
 
-    if (flw_vertexOverlay.x < 0) {
-        vec4 reference = gemrender_unpackPaint(flw_vertexOverlay.y);
-        flw_fragColor = vec4(flw_sampleColor.rgb, flw_sampleColor.a * reference.a);
-        flw_fragOverlay = ivec2(0, 10);
-        vec4 paint = gemrender_paint(-1 - flw_vertexOverlay.x, flw_vertexColor.xyz, emissiveCoverage.a);
-        vec3 repainted = min(vec3(1.0), flw_fragColor.rgb * paint.rgb / max(reference.rgb, vec3(1.0 / 255.0)));
-        flw_fragColor.rgb = mix(flw_fragColor.rgb, repainted, paint.a);
-    }
+    gemrender_applyPaint(emissiveCoverage.a);
 
     vec2 tangentXy = surface.rg * 2.0 - 1.0;
     vec3 tangentNormal = vec3(tangentXy, sqrt(max(0.0, 1.0 - dot(tangentXy, tangentXy))));

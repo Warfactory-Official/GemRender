@@ -31,13 +31,18 @@ public final class BlockCompressor {
     }
 
     public static Blocks toBc7(int width, int height, byte[] rgba) throws IOException {
+        return toBc7(width, height, ByteBuffer.wrap(rgba));
+    }
+
+    /** {@code rgba}: position to limit, left where it is; direct => read in place. */
+    static Blocks toBc7(int width, int height, ByteBuffer rgba) throws IOException {
         if (width <= 0 || height <= 0) {
             throw new IOException("cannot compress a " + width + "x" + height + " image");
         }
         int expected = width * height * KtxImage.BYTES_PER_PIXEL;
-        if (rgba.length != expected) {
+        if (rgba.remaining() != expected) {
             throw new IOException("expected " + expected + " bytes for " + width + "x" + height
-                    + ", got " + rgba.length);
+                    + ", got " + rgba.remaining());
         }
 
         ENCODES.acquireUninterruptibly();
@@ -72,19 +77,23 @@ public final class BlockCompressor {
         }
     }
 
-    private static Blocks encode(long address, int width, int height, byte[] rgba, MemoryStack stack)
+    private static Blocks encode(long address, int width, int height, ByteBuffer rgba, MemoryStack stack)
             throws IOException {
-        ByteBuffer pixels = MemoryUtil.memAlloc(rgba.length);
+        ByteBuffer pixels = rgba.isDirect() ? rgba : MemoryUtil.memAlloc(rgba.remaining());
         try {
-            pixels.put(rgba)
-                    .flip();
+            if (pixels != rgba) {
+                pixels.put(rgba.duplicate())
+                        .flip();
+            }
             int set = Libktx.setImageFromMemory(address, pixels);
             if (set != Libktx.SUCCESS) {
                 throw new IOException("could not load pixels into a KTX2 texture: "
                         + Libktx.errorString(set));
             }
         } finally {
-            MemoryUtil.memFree(pixels);
+            if (pixels != rgba) {
+                MemoryUtil.memFree(pixels);
+            }
         }
 
         ktxTexture2 texture = ktxTexture2.create(address);

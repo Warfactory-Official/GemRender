@@ -8,7 +8,8 @@ import com.wf.gemrender.render.ComputeBindings;
 import com.wf.gemrender.texture.SpriteUv;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
@@ -48,8 +49,9 @@ class MultiRecordGlTest {
         return program;
     }
 
-    @Test
-    void recordFieldsReachTheVertexStage() {
+    @ParameterizedTest
+    @CsvSource({"0.5, 1.0", "4.5, 0.5"})
+    void recordFieldsReachTheVertexStage(float uOffset, float uvScale) {
         try (HeadlessGl gl = HeadlessGl.createOrSkip()) {
             MeshArena.forget();
             ResidentMesh padding = ResidentMesh.upload(MeshGeometry.of(new float[9], null, new float[6],
@@ -67,7 +69,7 @@ class MultiRecordGlTest {
             int overlay = 3 | 10 << 16;
             int slot = 3 << 16 | 5;
             DirectRenderer.record(MemoryUtil.memAddress(records) + 2L * stride, pose, 0, 0, light, overlay, argb,
-                    0.5f, 0.25f, -1.0f, 0.0f, 0, 0, slot, 0.125f, 0.25f, 0.5f, 0.25f);
+                    uOffset, 0.25f, -1.0f, 0.0f, 0, 0, slot, 0.125f, 0.25f, 0.5f, 0.25f);
             int recordBuffer = glGenBuffers();
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, recordBuffer);
             glBufferData(GL_SHADER_STORAGE_BUFFER, records, GL_STATIC_DRAW);
@@ -114,9 +116,9 @@ class MultiRecordGlTest {
                     assertThat(out.getFloat(at)).isCloseTo(positions[v][0] + 0.25f, within(1e-6f));
                     assertThat(out.getFloat(at + 4)).isCloseTo(positions[v][1] - 0.5f, within(1e-6f));
                     assertThat(out.getFloat(at + 8)).isCloseTo(0.125f, within(1e-6f));
-                    assertThat(out.getFloat(at + 16)).as("u").isCloseTo(0.125f + (uvs[v][0] + 0.5f) * 0.5f,
+                    assertThat(out.getFloat(at + 16)).as("u").isCloseTo(0.125f + (uvs[v][0] * uvScale + 0.5f) * 0.5f,
                             within(1e-6f));
-                    assertThat(out.getFloat(at + 20)).as("v").isCloseTo(0.25f + (uvs[v][1] + 0.25f) * 0.25f,
+                    assertThat(out.getFloat(at + 20)).as("v").isCloseTo(0.25f + (uvs[v][1] * uvScale + 0.25f) * 0.25f,
                             within(1e-6f));
                     assertThat(out.getFloat(at + 24)).isCloseTo((0xA0 + 8.0f) / 256.0f, within(1e-6f));
                     assertThat(out.getFloat(at + 28)).isCloseTo((0xF0 + 8.0f) / 256.0f, within(1e-6f));

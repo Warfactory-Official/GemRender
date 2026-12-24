@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.gltf.GemRenderGltfModel;
 import com.wf.gemrender.gltf.GltfAnimation;
+import com.wf.gemrender.gltf.GltfMaterial;
 import com.wf.gemrender.gltf.GltfPose;
 import com.wf.gemrender.gltf.blend.AnimationBlend;
 import com.wf.gemrender.gltf.blend.BlendKey;
@@ -325,7 +326,9 @@ public final class DirectRenderer {
             Batch batch = merge && textureSlot != 0 && !part.mesh()
                     .morphed() ? queue.merged(part, translucent) : queue.batch(part, texture, sprite, translucent);
             batch.emissionMask = partLight != EMISSIVE && (partLight & MASKED) != 0;
-            write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, variant, paint, reference, restBase,
+            VariantUv worn = part.material()
+                    .bands() == GltfMaterial.OFF_SHEET ? VariantUv.NONE : variant;
+            write(batch, batch.reserve(), pose, slot, partLight, overlay, argb, worn, paint, reference, restBase,
                     textureSlot, sprite);
         }
     }
@@ -867,7 +870,7 @@ public final class DirectRenderer {
         return (bytes + stride - 1) / stride * stride;
     }
 
-    /** Per-draw entry of the multi program, parallel to the cull table: alpha cutoff, banded. */
+    /** Per-draw entry of the multi program, parallel to the cull table: alpha cutoff, sheet bands. */
     private static final int DRAW_BYTES = 8;
     private static ByteBuffer DRAWS = MemoryUtil.memAlloc(64 * DRAW_BYTES);
     /** This flush's per-draw entries: first word in the ring buffer. */
@@ -934,7 +937,7 @@ public final class DirectRenderer {
                     GlStateManager._enableCull();
                 }
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
-                program.banded(material.banded());
+                program.bands(material.bands());
                 bindTexture(program, batch);
                 program.uvRegion(batch.sprite);
                 drawBatch(batch);
@@ -996,7 +999,7 @@ public final class DirectRenderer {
                     GlStateManager._enableCull();
                 }
                 program.alphaCutoff(Math.max(material.alphaCutoff(), 0.0f));
-                program.banded(material.banded());
+                program.bands(material.bands());
                 bindTexture(program, batch);
                 program.uvRegion(batch.sprite);
                 drawBatch(batch);
@@ -1048,7 +1051,7 @@ public final class DirectRenderer {
             }
 
             program.alphaCutoff(material.alphaCutoff());
-            program.banded(material.banded());
+            program.bands(material.bands());
             DirectVanilla.bindTexture(UNIT_ATLAS, batch.texture != null ? batch.texture : material.texture());
             program.uvRegion(batch.sprite);
 
@@ -1062,7 +1065,7 @@ public final class DirectRenderer {
     /**
      * {@link #drawPile} as {@code glMultiDrawElementsIndirect} runs over the cull table's commands: a run = table-adjacent
      * batches of one face-cull state, all in {@link DirectTextures} arrays or all one bound texture. Per-draw slot /
-     * cutoff / banded / region from {@link #drawWord}.
+     * cutoff / bands / region from {@link #drawWord}.
      */
     private static void multiPile(PassQueue queue, DirectProgram program, boolean blended, boolean sceneTest) {
         if (blended) {
@@ -1442,7 +1445,7 @@ public final class DirectRenderer {
                 long at = draws + (long) batch.entry * DRAW_BYTES;
                 DirectMaterial material = batch.part.material();
                 MemoryUtil.memPutFloat(at, material.alphaCutoff());
-                MemoryUtil.memPutInt(at + 4, material.banded() ? 1 : 0);
+                MemoryUtil.memPutInt(at + 4, material.bands());
             }
         }
 
@@ -1536,7 +1539,7 @@ public final class DirectRenderer {
         private DirectMaterial.Mode mode;
         private float cutoff;
         private boolean doubleSided;
-        private boolean banded;
+        private int bands;
         private boolean translucent;
 
         MergeKey set(ResidentModel.Part part, boolean translucent) {
@@ -1545,7 +1548,7 @@ public final class DirectRenderer {
             this.mode = material.mode();
             this.cutoff = material.alphaCutoff();
             this.doubleSided = material.doubleSided();
-            this.banded = material.banded();
+            this.bands = material.bands();
             this.translucent = translucent;
             return this;
         }
@@ -1553,13 +1556,13 @@ public final class DirectRenderer {
         @Override
         public boolean equals(Object other) {
             return other instanceof MergeKey key && key.mesh == mesh && key.mode == mode && key.cutoff == cutoff
-                    && key.doubleSided == doubleSided && key.banded == banded && key.translucent == translucent;
+                    && key.doubleSided == doubleSided && key.bands == bands && key.translucent == translucent;
         }
 
         @Override
         public int hashCode() {
-            return ((System.identityHashCode(mesh) * 31 + mode.ordinal()) * 31 + Float.floatToIntBits(cutoff)) * 8
-                    + (doubleSided ? 4 : 0) + (banded ? 2 : 0) + (translucent ? 1 : 0);
+            return ((System.identityHashCode(mesh) * 31 + mode.ordinal()) * 31 + Float.floatToIntBits(cutoff)) * 16
+                    + bands * 4 + (doubleSided ? 2 : 0) + (translucent ? 1 : 0);
         }
     }
 

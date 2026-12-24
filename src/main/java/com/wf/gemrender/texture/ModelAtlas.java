@@ -1,6 +1,7 @@
 package com.wf.gemrender.texture;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.mixin.texture.NativeImageAccessor;
 import com.wf.gemrender.render.RenderThread;
@@ -8,20 +9,28 @@ import java.io.File;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.Executors;
 
 public final class ModelAtlas {
     public static final int PADDING = 2;
 
     public static final int MAX_SIZE = 4096;
+
+    /**
+     * Block-compressed sheets: a quarter of the bytes per texel. Both limits are passed rather than lose a paint or
+     * a variant ({@link SheetPlan}).
+     */
+    public static final int MAX_COMPRESSED_SIZE = 8192;
 
     private static final boolean DUMP = Boolean.getBoolean("gemrender.dumpatlas");
 
@@ -30,7 +39,15 @@ public final class ModelAtlas {
 
     private static final int MIN_COMPRESSED_AREA = 256 * 256;
 
-    private static final Semaphore ENCODERS = new Semaphore(1);
+    /** Longer side of the uncompressed stand-in drawn until a sheet missing from the block cache is encoded. */
+    private static final int PREVIEW_SIZE = 2048;
+
+    private static final SheetUpgrades UPGRADES = new SheetUpgrades(
+            Executors.newSingleThreadExecutor(work -> {
+                Thread thread = new Thread(work, "GemRender sheet encoder");
+                thread.setDaemon(true);
+                return thread;
+            }), RenderThread::later);
 
     private static boolean warnedAboutPixels;
 
@@ -60,13 +77,12 @@ public final class ModelAtlas {
         int wanted = Math.max(1, variants.size());
 
         int bands = 1;
+        boolean surfaceMapped = false;
         for (Map<ResourceLocation, ResourceLocation> swaps : variants) {
             for (MaterialMaps material : materials) {
-                if (material.swapped(swaps)
-                        .pbr()) {
-                    bands = SurfaceBake.BANDS;
-                    break;
-                }
+                MaterialMaps swapped = material.swapped(swaps);
+                bands = Math.max(bands, swapped.bands());
+                surfaceMapped |= swapped.surfaceMapped();
             }
         }
 
@@ -80,10 +96,9 @@ public final class ModelAtlas {
         NativeImage sheet = null;
         try {
             for (MaterialMaps material : materials) {
-                SurfaceBake bake = SurfaceBake.of(material.swapped(variants.get(0)), bands > 1);
+                SurfaceBake bake = SurfaceBake.of(material.swapped(variants.get(0)), bands);
                 if (bake == null) {
-                    GemRender.LOGGER.warn("Not atlasing {}: could not read {}", atlasId, material.baseColor());
-                    return null;
+                    return refuse(atlasId, materials, "could not read " + material.baseColor());
                 }
                 bakes.add(bake);
             }
@@ -97,26 +112,25 @@ public final class ModelAtlas {
                         .height();
             }
 
-            boolean alignable = COMPRESS && bands == 1;
-            AtlasLayout layout = AtlasLayout.pack(widths, heights, PADDING, MAX_SIZE,
-                    alignable ? BlockCompressor.BLOCK : 1);
-            if (layout == null) {
-                GemRender.LOGGER.info("Not atlasing {}: its {} materials do not fit in {}px", atlasId,
-                        materials.size(), MAX_SIZE);
-                return null;
+            boolean alignable = COMPRESS && !surfaceMapped;
+            SheetPlan plan = SheetPlan.fit(widths, heights, wanted, bands, alignable, wanted > 1 || painted(materials),
+                    ModelAtlas::deviceSize);
+            if (plan == null) {
+                return refuse(atlasId, materials, "its " + materials.size() + " materials in " + bands
+                        + " band(s) do not fit in " + (alignable ? MAX_COMPRESSED_SIZE : MAX_SIZE) + "px");
+            }
+            AtlasLayout layout = plan.layout();
+            VariantGrid grid = plan.grid();
+            if (plan.scale() < 1.0f) {
+                GemRender.LOGGER.warn("{} is too large for one sheet: its textures are stored at {}% size", atlasId,
+                        Math.round(plan.scale() * 100));
+            }
+            if (grid.reduced()) {
+                GemRender.LOGGER.info("{}: every variant but the first at half size", atlasId);
             }
 
-            VariantGrid grid = VariantGrid.fit(wanted, layout.width(), layout.height(), bands, MAX_SIZE);
-            if (grid == null) {
-                GemRender.LOGGER.info("Not atlasing {}: {} variant(s) of a {}x{} tile in {} band(s) do not "
-                        + "fit in {}px", atlasId, wanted, layout.width(), layout.height(), bands, MAX_SIZE);
-                return null;
-            }
-
-            int width = grid.sheetWidth(layout.width());
-            int height = grid.sheetHeight(layout.height());
-
-            sheet = new NativeImage(width, height, false);
+            int width = plan.width();
+            int height = plan.height();
 
             Map<MaterialMaps, SpriteUv> uvs = new LinkedHashMap<>();
             for (int i = 0; i < bakes.size(); i++) {
@@ -126,40 +140,18 @@ public final class ModelAtlas {
             List<VariantUv> offsets = new ArrayList<>(wanted);
             for (int variant = 0; variant < wanted; variant++) {
                 offsets.add(grid.offset(variant));
-
-                if (variant > 0) {
-                    for (SurfaceBake bake : bakes) {
-                        bake.close();
-                    }
-                    bakes.clear();
-                    for (MaterialMaps material : materials) {
-                        SurfaceBake bake = SurfaceBake.of(material.swapped(variants.get(variant)), bands > 1);
-                        if (bake == null) {
-                            throw new IllegalArgumentException(atlasId + " variant " + variant
-                                    + " could not read a texture for " + material.baseColor());
-                        }
-                        bakes.add(bake);
-                    }
-                    checkShape(atlasId, variant, materials, bakes, widths, heights);
-                }
-
-                for (int i = 0; i < bakes.size(); i++) {
-                    for (int band = 0; band < bands; band++) {
-                        blit(bakes.get(i)
-                                        .band(band), sheet, layout.sprite(i), layout.cell(i),
-                                grid.tileX(variant, layout.width()),
-                                grid.tileY(variant, band, layout.height()));
-                    }
-                }
             }
+
+            Recipe recipe = new Recipe(atlasId, List.copyOf(materials), List.copyOf(variants), widths, heights,
+                    layout, grid);
+            sheet = recipe.paint(bakes);
 
             dump(atlasId, sheet);
 
-            boolean compressed = alignable
-                    && (long) width * height >= MIN_COMPRESSED_AREA
-                    && compress(atlasId, sheet, width, height);
-
-            if (!compressed) {
+            UPGRADES.cancel(atlasId);
+            if (alignable && (long) width * height >= MIN_COMPRESSED_AREA) {
+                publishCompressed(recipe, sheet);
+            } else {
                 register(atlasId, sheet, bands);
 
                 GemRender.LOGGER.info(
@@ -181,19 +173,20 @@ public final class ModelAtlas {
         }
     }
 
-    private static void checkShape(ResourceLocation atlasId, int variant, List<MaterialMaps> materials,
-                                   List<SurfaceBake> bakes, int[] widths, int[] heights) {
-        for (int i = 0; i < bakes.size(); i++) {
-            SurfaceBake bake = bakes.get(i);
-            if (bake.width() != widths[i] || bake.height() != heights[i]) {
-                throw new IllegalArgumentException(atlasId + " variant " + variant + " bakes "
-                        + materials.get(i)
-                        .baseColor()
-                        + " at " + bake.width() + "x" + bake.height() + ", but variant 0 is " + widths[i]
-                        + "x" + heights[i] + ". Every variant shares one packed layout, so its textures "
-                        + "have to be the same size as the first one's.");
-            }
+    @Nullable
+    private static ModelAtlas refuse(ResourceLocation atlasId, List<MaterialMaps> materials, String reason) {
+        if (painted(materials)) {
+            GemRender.LOGGER.error("Not atlasing {}: {}. It has a paint mask: its paint and every variant but the "
+                    + "first are lost", atlasId, reason);
+        } else {
+            GemRender.LOGGER.warn("Not atlasing {}: {}", atlasId, reason);
         }
+        return null;
+    }
+
+    private static boolean painted(Collection<MaterialMaps> materials) {
+        return materials.stream()
+                .anyMatch(material -> material.paint() != null);
     }
 
     private static void dump(ResourceLocation atlasId, NativeImage sheet) {
@@ -213,56 +206,109 @@ public final class ModelAtlas {
         }
     }
 
-    private static boolean compress(ResourceLocation atlasId, NativeImage sheet, int width,
-                                    int height) {
+    /** Cached blocks => the full sheet at once; else a preview, and the encode in the background. */
+    private static void publishCompressed(Recipe recipe, NativeImage sheet) {
+        ResourceLocation atlasId = recipe.atlasId;
+        int width = sheet.getWidth();
+        int height = sheet.getHeight();
+        int bands = recipe.grid.bands();
+
+        long start = System.nanoTime();
+        BlockCompressor.Blocks blocks = BlockCache.instance()
+                .read(BlockCache.key(width, height, pixels(sheet, width, height)));
+        if (blocks != null) {
+            CompressedTexture texture = new CompressedTexture(blocks, bands);
+            RenderThread.later(() -> register(atlasId, texture));
+            sheet.close();
+            logCompressed(atlasId, blocks, bands, "read from the block cache", start);
+            return;
+        }
+
+        int factor = SheetPreview.factor(width, height, PREVIEW_SIZE);
+        NativeImage preview = sheet;
+        if (factor > 1) {
+            preview = SheetPreview.of(sheet, recipe.layout, recipe.grid, factor);
+            sheet.close();
+        }
+        GemRender.LOGGER.info("Previewing {} at {}x{} until its {}x{} sheet is encoded", atlasId,
+                preview.getWidth(), preview.getHeight(), width, height);
+        register(atlasId, preview, bands);
+        UPGRADES.request(atlasId, () -> full(recipe));
+    }
+
+    /** Encoder thread. Bakes the sheet again: a queued encode holds no pixels. */
+    @Nullable
+    private static SheetUpgrades.Swap full(Recipe recipe) {
+        ResourceLocation atlasId = recipe.atlasId;
+        int bands = recipe.grid.bands();
+        NativeImage sheet = recipe.paint(null);
         try {
-            long start = System.nanoTime();
-
-            ByteBuffer pixels = pixels(sheet, width, height);
-            BlockCache cache = BlockCache.instance();
-            String key = BlockCache.key(width, height, pixels);
-
-            BlockCompressor.Blocks blocks = cache.read(key);
-            boolean cached = blocks != null;
-            if (!cached) {
-                byte[] rgba = new byte[pixels.remaining()];
-                pixels.duplicate()
-                        .get(rgba);
-                blocks = encode(width, height, rgba);
-                cache.write(key, blocks);
+            int width = sheet.getWidth();
+            int height = sheet.getHeight();
+            BlockCompressor.Blocks blocks;
+            try {
+                blocks = encode(atlasId, sheet, bands);
+            } catch (IOException | RuntimeException | LinkageError e) {
+                // LinkageError: libktx native absent (lwjgl-ktx natives not on the runtime), not a bad sheet.
+                if (Math.max(width, height) > MAX_SIZE) {
+                    GemRender.LOGGER.error("Could not compress {}; {}x{} is too large uncompressed, so it stays at "
+                            + "preview resolution", atlasId, width, height, e);
+                    return null;
+                }
+                GemRender.LOGGER.warn("Could not compress {}, keeping it as RGBA8 ({})", atlasId, e.toString());
+                SheetUpgrades.Swap raw = new RawSwap(atlasId, sheet, bands);
+                sheet = null;
+                return raw;
             }
 
-            long millis = (System.nanoTime() - start) / 1_000_000L;
+            CompressedTexture texture = new CompressedTexture(blocks, bands);
+            return new SheetUpgrades.Swap() {
+                @Override
+                public void apply() {
+                    register(atlasId, texture);
+                }
 
-            CompressedTexture texture = new CompressedTexture(blocks);
-            RenderThread.later(() -> {
-                texture.upload();
-                Minecraft.getInstance()
-                        .getTextureManager()
-                        .register(atlasId, texture);
-            });
-
-            sheet.close();
-
-            GemRender.LOGGER.info("Atlased into {} ({}x{}, BC7, {} KB, down from {} KB, {} in {} ms)",
-                    atlasId, width, height, blocks.data().length / 1024,
-                    blocks.uncompressedBytes() / 1024, cached ? "read from the block cache" : "encoded",
-                    millis);
-            return true;
-        } catch (IOException | RuntimeException | LinkageError e) {
-            // LinkageError: libktx native absent (lwjgl-ktx natives not on the runtime), not a bad sheet.
-            GemRender.LOGGER.warn("Could not compress {}, keeping it as RGBA8 ({})", atlasId, e.toString());
-            return false;
+                @Override
+                public void discard() {
+                }
+            };
+        } finally {
+            if (sheet != null) {
+                sheet.close();
+            }
         }
     }
 
-    private static BlockCompressor.Blocks encode(int width, int height, byte[] rgba) throws IOException {
-        ENCODERS.acquireUninterruptibly();
-        try {
-            return BlockCompressor.toBc7(width, height, rgba);
-        } finally {
-            ENCODERS.release();
+    /** Key from the pixels just baked: a reload may have changed them since the preview. */
+    private static BlockCompressor.Blocks encode(ResourceLocation atlasId, NativeImage sheet, int bands)
+            throws IOException {
+        long start = System.nanoTime();
+        int width = sheet.getWidth();
+        int height = sheet.getHeight();
+        ByteBuffer pixels = pixels(sheet, width, height);
+        BlockCache cache = BlockCache.instance();
+        String key = BlockCache.key(width, height, pixels);
+
+        BlockCompressor.Blocks blocks = cache.read(key);
+        boolean cached = blocks != null;
+        if (!cached) {
+            blocks = BlockCompressor.toBc7(width, height, pixels);
+            cache.write(key, blocks);
         }
+        logCompressed(atlasId, blocks, bands, cached ? "read from the block cache" : "encoded", start);
+        return blocks;
+    }
+
+    private static void logCompressed(ResourceLocation atlasId, BlockCompressor.Blocks blocks, int bands,
+                                      String origin, long start) {
+        GemRender.LOGGER.info("Atlased into {} ({}x{} in {} band(s), BC7, {} KB, down from {} KB, {} in {} ms)",
+                atlasId, blocks.width(), blocks.height(), bands, blocks.data().length / 1024,
+                blocks.uncompressedBytes() / 1024, origin, (System.nanoTime() - start) / 1_000_000L);
+    }
+
+    /** {@code atlasId} is going away: an encode still pending for it must not bring it back. */
+    static void cancelUpgrade(ResourceLocation atlasId) {
+        UPGRADES.cancel(atlasId);
     }
 
     private static ByteBuffer pixels(NativeImage sheet, int width, int height) {
@@ -306,6 +352,50 @@ public final class ModelAtlas {
                 .register(atlasId, new AtlasTexture(sheet, bands)));
     }
 
+    /** Render thread. Replaces and frees whatever holds the id. */
+    private static void register(ResourceLocation atlasId, CompressedTexture texture) {
+        texture.upload();
+        Minecraft.getInstance()
+                .getTextureManager()
+                .register(atlasId, texture);
+    }
+
+    private static int deviceSize() {
+        //? if >=26.1 {
+        /*return RenderSystem.getDevice().getMaxTextureSize();
+         *///?} else {
+        // Any thread: Window's constructor has already probed it.
+        return RenderSystem.maxSupportedTextureSize();
+        //?}
+    }
+
+    /** One material's {@code band} into {@code variant}'s tile. */
+    static void blit(NativeImage from, NativeImage sheet, AtlasLayout layout, int sprite, VariantGrid grid, int variant,
+                     int band) {
+        int x = grid.tileX(variant, layout.width());
+        int y = grid.tileY(variant, band, layout.height());
+        if (grid.shrink(variant) == 1) {
+            blit(from, sheet, layout.sprite(sprite), layout.cell(sprite), x, y);
+        } else {
+            blitHalved(from, sheet, layout.sprite(sprite), layout.cell(sprite), x, y,
+                    band > 0 && band == grid.bands() - 1);
+        }
+    }
+
+    private static void blitHalved(NativeImage from, NativeImage sheet, AtlasLayout.Sprite sprite,
+                                   AtlasLayout.Sprite cell, int xOffset, int yOffset, boolean coverage) {
+        for (int y = cell.y(); y < cell.y() + cell.height(); y += 2) {
+            int y0 = Mth.clamp(y - sprite.y(), 0, sprite.height() - 1);
+            int y1 = Mth.clamp(y + 1 - sprite.y(), 0, sprite.height() - 1);
+            for (int x = cell.x(); x < cell.x() + cell.width(); x += 2) {
+                int x0 = Mth.clamp(x - sprite.x(), 0, sprite.width() - 1);
+                int x1 = Mth.clamp(x + 1 - sprite.x(), 0, sprite.width() - 1);
+                Pixels.set(sheet, xOffset + x / 2, yOffset + y / 2,
+                        SheetPreview.average(from, 0, 0, x0, y0, x1 + 1, y1 + 1, coverage));
+            }
+        }
+    }
+
     private static void blit(NativeImage from, NativeImage sheet, AtlasLayout.Sprite sprite,
                              AtlasLayout.Sprite cell, int xOffset, int yOffset) {
         for (int y = cell.y(); y < cell.y() + cell.height(); y++) {
@@ -333,6 +423,11 @@ public final class ModelAtlas {
         return bands;
     }
 
+    /** Some material carries a paint mask: every mesh on the sheet reads its coverage. */
+    public boolean painted() {
+        return painted(sprites.keySet());
+    }
+
     public List<VariantUv> variants() {
         return variants;
     }
@@ -343,5 +438,84 @@ public final class ModelAtlas {
 
     public boolean contains(MaterialMaps material) {
         return sprites.containsKey(material);
+    }
+
+    private record RawSwap(ResourceLocation atlasId, NativeImage sheet, int bands) implements SheetUpgrades.Swap {
+        @Override
+        public void apply() {
+            register(atlasId, sheet, bands);
+        }
+
+        @Override
+        public void discard() {
+            sheet.close();
+        }
+    }
+
+    private record Recipe(ResourceLocation atlasId, List<MaterialMaps> materials,
+                          List<Map<ResourceLocation, ResourceLocation>> variants, int[] widths, int[] heights,
+                          AtlasLayout layout, VariantGrid grid) {
+        /** {@code first}: variant 0 already baked, else null. Stays the caller's to close. */
+        NativeImage paint(@Nullable List<SurfaceBake> first) {
+            // Zeroed: the gaps between cells are part of the block cache key.
+            NativeImage sheet = new NativeImage(grid.sheetWidth(layout.width()), grid.sheetHeight(layout.height()),
+                    true);
+            try {
+                for (int variant = 0; variant < variants.size(); variant++) {
+                    if (variant == 0 && first != null) {
+                        blit(first, sheet, variant);
+                        continue;
+                    }
+                    List<SurfaceBake> bakes = new ArrayList<>(materials.size());
+                    try {
+                        for (MaterialMaps material : materials) {
+                            bakes.add(bake(material, variant, bakes.size()));
+                        }
+                        blit(bakes, sheet, variant);
+                    } finally {
+                        bakes.forEach(SurfaceBake::close);
+                    }
+                }
+                return sheet;
+            } catch (RuntimeException | Error e) {
+                sheet.close();
+                throw e;
+            }
+        }
+
+        private SurfaceBake bake(MaterialMaps material, int variant, int index) {
+            SurfaceBake bake = SurfaceBake.of(material.swapped(variants.get(variant)), grid.bands());
+            if (bake == null) {
+                throw new IllegalArgumentException(atlasId + " variant " + variant
+                        + " could not read a texture for " + material.baseColor());
+            }
+            if (bake.width() != widths[index] || bake.height() != heights[index]) {
+                String size = bake.width() + "x" + bake.height();
+                bake.close();
+                throw new IllegalArgumentException(atlasId + " variant " + variant + " bakes "
+                        + material.baseColor() + " at " + size + ", but variant 0 is " + widths[index]
+                        + "x" + heights[index] + ". Every variant shares one packed layout, so its textures "
+                        + "have to be the same size as the first one's.");
+            }
+            return bake;
+        }
+
+        private void blit(List<SurfaceBake> bakes, NativeImage sheet, int variant) {
+            for (int i = 0; i < bakes.size(); i++) {
+                AtlasLayout.Sprite sprite = layout.sprite(i);
+                SurfaceBake bake = bakes.get(i);
+                SurfaceBake stored = bake.width() == sprite.width() && bake.height() == sprite.height() ? bake
+                        : bake.shrunk(sprite.width(), sprite.height());
+                try {
+                    for (int band = 0; band < grid.bands(); band++) {
+                        ModelAtlas.blit(stored.band(band), sheet, layout, i, grid, variant, band);
+                    }
+                } finally {
+                    if (stored != bake) {
+                        stored.close();
+                    }
+                }
+            }
+        }
     }
 }

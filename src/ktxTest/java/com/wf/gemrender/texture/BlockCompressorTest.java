@@ -49,6 +49,45 @@ class BlockCompressorTest {
 				.isLessThan(0.05);
 	}
 
+	@Test
+	@DisplayName("paint coverage keeps its class (none / solid / pattern) through the encode")
+	void coverageKeepsItsClass() throws IOException {
+		byte[] source = coverage(new Random(120));
+		byte[] decoded = roundTrip(source);
+
+		int flips = 0;
+		int worst = 0;
+		for (int p = 0; p < SIZE * SIZE; p++) {
+			int was = source[p * 4 + 3] & 0xFF;
+			int is = decoded[p * 4 + 3] & 0xFF;
+			worst = Math.max(worst, Math.abs(was - is));
+			if (was >= 128 != is >= 128) {
+				flips++;
+			}
+		}
+
+		assertThat(flips / (double) (SIZE * SIZE)).isLessThan(0.001);
+		assertThat(worst).isLessThan(24);
+	}
+
+	private static byte[] coverage(Random random) {
+		int[] levels = {0, 120, 255};
+		byte[] rgba = new byte[SIZE * SIZE * 4];
+		for (int i = 0; i < 300; i++) {
+			int x0 = random.nextInt(SIZE);
+			int y0 = random.nextInt(SIZE);
+			int w = 3 + random.nextInt(40);
+			int h = 3 + random.nextInt(40);
+			byte level = (byte) levels[random.nextInt(levels.length)];
+			for (int y = y0; y < Math.min(SIZE, y0 + h); y++) {
+				for (int x = x0; x < Math.min(SIZE, x0 + w); x++) {
+					rgba[(y * SIZE + x) * 4 + 3] = level;
+				}
+			}
+		}
+		return rgba;
+	}
+
 	private static byte[] islands(Random random) {
 		byte[] rgba = new byte[SIZE * SIZE * 4];
 		for (int i = 0; i < 900; i++) {

@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-public record DirectMaterial(ResourceLocation texture, Mode mode, float alphaCutoff, boolean doubleSided, boolean banded) {
+public record DirectMaterial(ResourceLocation texture, Mode mode, float alphaCutoff, boolean doubleSided, int bands) {
     public static final ResourceLocation WHITE = Ids.vanilla("textures/misc/white.png");
 
     @Nullable
@@ -41,7 +41,7 @@ public record DirectMaterial(ResourceLocation texture, Mode mode, float alphaCut
         }
 
         return new DirectMaterial(texture, mode, cutoff, !material.backfaceCulling(),
-                GltfMaterial.banded(material));
+                GltfMaterial.bands(material));
     }
 
     /** Texture-slot material: texture bound per batch. */
@@ -52,7 +52,7 @@ public record DirectMaterial(ResourceLocation texture, Mode mode, float alphaCut
             case BLEND -> Mode.BLEND;
         };
         return new DirectMaterial(WHITE, mode, mode == Mode.MASK ? Math.max(material.alphaCutoff(), 0.0001f) : 0.0f,
-                material.doubleSided(), false);
+                material.doubleSided(), material.bands() == GltfMaterial.OFF_SHEET ? GltfMaterial.OFF_SHEET : 1);
     }
 
     private static float cutoffOf(Material material) {

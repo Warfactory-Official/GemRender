@@ -167,7 +167,7 @@ class GltfMaterialTest {
 	@Test
 	void swappingInAnAtlasPageKeepsEverythingElse() {
 		GltfMaterial masked = new GltfMaterial(A, AlphaMode.MASK, 0.5f, true);
-		GltfMaterial atlased = masked.onTexture(B, false);
+		GltfMaterial atlased = masked.onTexture(B, 1);
 
 		assertThat(atlased.texture()).isEqualTo(B);
 		assertThat(atlased.alphaMode()).isEqualTo(masked.alphaMode());
@@ -177,14 +177,19 @@ class GltfMaterialTest {
 
 	@Test
 	void pbrNeedsABandedSheet() {
-		GltfMaterial wantsPbr = new GltfMaterial(A, AlphaMode.OPAQUE, 0.0f, false, true);
-		assertThat(wantsPbr.onTexture(B, true)
-				.pbr()).isTrue();
-		assertThat(wantsPbr.onTexture(B, false)
-				.pbr()).isFalse();
+		GltfMaterial wantsPbr = new GltfMaterial(A, AlphaMode.OPAQUE, 0.0f, false, 3);
+		assertThat(wantsPbr.onTexture(B, 3)
+				.banded()).isTrue();
+		assertThat(wantsPbr.onTexture(B, 1)
+				.banded()).isFalse();
+	}
 
-		assertThat(new GltfMaterial(A, AlphaMode.OPAQUE, 0.0f, false).onTexture(B, true)
-				.pbr()).isFalse();
+	@Test
+	void theSheetsBandCountSurvivesTheFlywheelMaterial() {
+		for (int bands = GltfMaterial.OFF_SHEET; bands <= 3; bands++) {
+			Material material = new GltfMaterial(A, AlphaMode.OPAQUE, 0.0f, false, bands).toFlywheel();
+			assertThat(GltfMaterial.bands(material)).isEqualTo(bands);
+		}
 	}
 
 	@Test

@@ -316,7 +316,7 @@ public final class RigBuilder {
     public GemRenderGltfModel build(GltfMaterial material, Map<String, GltfAnimation> clips) {
         List<ResourceLocation> ownedTextures = new ArrayList<>();
         GltfMaterial resolved = material.texture() == null ? material
-                : material.onTexture(ModelTextures.materialTexture(material.texture(), ownedTextures), true);
+                : material.onTexture(ModelTextures.materialTexture(material.texture(), ownedTextures), 1);
 
         return build(resolved.toFlywheel(), clips, ownedTextures, resolved.describe());
     }

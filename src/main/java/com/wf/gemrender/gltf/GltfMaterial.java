@@ -3,6 +3,7 @@ package com.wf.gemrender.gltf;
 import com.wf.gemrender.Ids;
 
 import com.wf.gemrender.GemRender;
+import com.wf.gemrender.texture.SurfaceBake;
 import dev.engine_room.flywheel.api.material.*;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
@@ -11,18 +12,26 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 public record GltfMaterial(@Nullable ResourceLocation texture, AlphaMode alphaMode, float alphaCutoff,
-                           boolean doubleSided, boolean pbr) {
+                           boolean doubleSided, int bands) {
     public static final ResourceLocation UNTEXTURED =
             Ids.of(GemRender.MOD_ID, "untextured");
+    /** {@link #bands} of a texture of its own in a model with a variant sheet: ignores variant and paint. */
+    public static final int OFF_SHEET = 0;
     public static final float[] CUTOUTS = {0.0f, 0.1f, 0.5f};
     private static final boolean OIT = !"false".equalsIgnoreCase(System.getProperty("gemrender.oit"));
     private static final MaterialShaders PBR_SHADERS = new SimpleMaterialShaders(
             Ids.of("flywheel", "material/default.vert"),
             Ids.of(GemRender.MOD_ID, "material/pbr.frag"));
+    private static final MaterialShaders PAINTED_SHADERS = new SimpleMaterialShaders(
+            Ids.of("flywheel", "material/default.vert"),
+            Ids.of(GemRender.MOD_ID, "material/painted.frag"));
+    private static final MaterialShaders OFF_SHEET_SHADERS = new SimpleMaterialShaders(
+            Ids.of(GemRender.MOD_ID, "material/off_sheet.vert"),
+            Ids.of(GemRender.MOD_ID, "material/off_sheet.frag"));
 
     public GltfMaterial(@Nullable ResourceLocation texture, AlphaMode alphaMode, float alphaCutoff,
                         boolean doubleSided) {
-        this(texture, alphaMode, alphaCutoff, doubleSided, false);
+        this(texture, alphaMode, alphaCutoff, doubleSided, 1);
     }
 
     public GltfMaterial {
@@ -58,13 +67,20 @@ public record GltfMaterial(@Nullable ResourceLocation texture, AlphaMode alphaMo
         return chosen;
     }
 
-    /** {@link #toFlywheel} of a banded material (sheet bands: base, surface, emissive). */
-    public static boolean banded(Material material) {
-        return material.shaders() == PBR_SHADERS;
+    /** {@link #bands} of the material {@code material} came from ({@link #toFlywheel}). */
+    public static int bands(Material material) {
+        return material.shaders() == PBR_SHADERS ? SurfaceBake.BANDS
+                : material.shaders() == PAINTED_SHADERS ? SurfaceBake.PAINTED_BANDS
+                : material.shaders() == OFF_SHEET_SHADERS ? OFF_SHEET : 1;
     }
 
-    public GltfMaterial onTexture(ResourceLocation replacement, boolean banded) {
-        return new GltfMaterial(replacement, alphaMode, alphaCutoff, doubleSided, pbr && banded);
+    public boolean banded() {
+        return bands > 1;
+    }
+
+    /** {@code bands}: of the sheet {@code replacement} is, 1 = drawn as a plain texture, or {@link #OFF_SHEET}. */
+    public GltfMaterial onTexture(ResourceLocation replacement, int bands) {
+        return new GltfMaterial(replacement, alphaMode, alphaCutoff, doubleSided, bands);
     }
 
     public boolean orderIndependent() {
@@ -77,10 +93,12 @@ public record GltfMaterial(@Nullable ResourceLocation texture, AlphaMode alphaMo
             builder.texture(texture);
         }
 
-        if (pbr) {
-            builder.shaders(PBR_SHADERS);
+        if (banded()) {
+            builder.shaders(bands == SurfaceBake.BANDS ? PBR_SHADERS : PAINTED_SHADERS);
 
             builder.cardinalLightingMode(CardinalLightingMode.OFF);
+        } else if (bands == OFF_SHEET) {
+            builder.shaders(OFF_SHEET_SHADERS);
         }
 
         builder.mipmap(false);
@@ -124,7 +142,7 @@ public record GltfMaterial(@Nullable ResourceLocation texture, AlphaMode alphaMo
             case MASK -> "mask@" + alphaCutoff;
 
             case BLEND -> orderIndependent() ? "blend/oit" : "blend/sorted+depth";
-        } + (doubleSided ? " two-sided" : "") + (pbr ? " pbr" : "");
+        } + (doubleSided ? " two-sided" : "") + (bands == SurfaceBake.BANDS ? " pbr" : banded() ? " painted" : "");
     }
 
     public enum AlphaMode {

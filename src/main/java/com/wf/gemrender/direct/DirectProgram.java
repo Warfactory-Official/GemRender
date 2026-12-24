@@ -54,7 +54,7 @@ final class DirectProgram {
     private int light0Loc;
     private int light1Loc;
     private int alphaCutoffLoc;
-    private int bandedLoc;
+    private int bandsLoc;
     private int sceneTestLoc;
     private int znearLoc;
     private int zfarLoc;
@@ -163,7 +163,7 @@ final class DirectProgram {
             light0Loc = glGetUniformLocation(program, "_gr_light0");
             light1Loc = glGetUniformLocation(program, "_gr_light1");
             alphaCutoffLoc = glGetUniformLocation(program, "_gr_alphaCutoff");
-            bandedLoc = glGetUniformLocation(program, "_gr_banded");
+            bandsLoc = glGetUniformLocation(program, "_gr_bands");
             sceneTestLoc = glGetUniformLocation(program, "_gr_sceneTest");
             znearLoc = glGetUniformLocation(program, "_gr_znear");
             zfarLoc = glGetUniformLocation(program, "_gr_zfar");
@@ -241,8 +241,8 @@ final class DirectProgram {
         glUniform1f(alphaCutoffLoc, cutoff);
     }
 
-    void banded(boolean banded) {
-        glUniform1i(bandedLoc, banded ? 1 : 0);
+    void bands(int bands) {
+        glUniform1i(bandsLoc, bands);
     }
 
     void sceneTest(boolean on) {
@@ -286,7 +286,7 @@ final class DirectProgram {
 
     /**
      * Multi-draw: per-draw data from word {@code word} + 8 * {@code gl_DrawID} of {@link ComputeBindings#DIRECT_DRAWS};
-     * -1 => the {@link #alphaCutoff} / {@link #banded} uniforms. Texture slot and uv region: instance record.
+     * -1 => the {@link #alphaCutoff} / {@link #bands} uniforms. Texture slot and uv region: instance record.
      */
     void drawBase(int word) {
         glUniform1i(drawBaseLoc, word);

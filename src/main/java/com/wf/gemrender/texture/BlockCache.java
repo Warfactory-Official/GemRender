@@ -27,7 +27,7 @@ public final class BlockCache {
 
     private static final long MEGABYTE = 1024L * 1024L;
 
-    private static final long DEFAULT_MAX_MEGABYTES = 512L;
+    private static final long DEFAULT_MAX_MEGABYTES = 2048L;
 
     private static final int QUARTERS = 4;
 

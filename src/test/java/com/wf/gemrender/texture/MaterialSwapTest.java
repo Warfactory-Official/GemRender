@@ -50,6 +50,22 @@ class MaterialSwapTest {
 				.isEqualTo(NORMAL);
 	}
 
+	private static MaterialMaps painted(ResourceLocation normal, float metallic, float roughness, float glow) {
+		return new MaterialMaps(BASE, normal, null, null, null, 0.5f, 0.5f, 0.5f, 1.0f, metallic, roughness, 1.0f,
+				1.0f, glow, 0.0f, 0.0f, at("textures/base_paint.png"));
+	}
+
+	@Test
+	@DisplayName("the surface band is stored only when some texel of it would not be inert")
+	void bandsFollowTheMaterial() {
+		assertThat(MaterialMaps.plain(BASE).bands()).isEqualTo(1);
+		assertThat(painted(null, 0.0f, 1.0f, 0.0f).bands()).isEqualTo(SurfaceBake.PAINTED_BANDS);
+		assertThat(painted(null, 0.0f, 0.1f, 0.0f).bands()).isEqualTo(SurfaceBake.BANDS);
+		assertThat(painted(null, 1.0f, 1.0f, 0.0f).bands()).isEqualTo(SurfaceBake.BANDS);
+		assertThat(painted(null, 0.0f, 1.0f, 0.5f).bands()).isEqualTo(SurfaceBake.BANDS);
+		assertThat(painted(NORMAL, 0.0f, 1.0f, 0.0f).bands()).isEqualTo(SurfaceBake.BANDS);
+	}
+
 	@Test
 	@DisplayName("an empty swap is the material itself")
 	void emptySwapIsIdentity() {

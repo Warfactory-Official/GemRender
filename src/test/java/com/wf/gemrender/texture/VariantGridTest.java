@@ -23,7 +23,7 @@ class VariantGridTest {
 	@Test
 	@DisplayName("a variant offset and a band offset compose to the tile's own position")
 	void bandsAndVariantsNest() {
-		for (int bands : new int[] { 1, 3 }) {
+		for (int bands : new int[] { 1, 2, 3 }) {
 			for (int cols = 1; cols <= 4; cols++) {
 				for (int rows = 1; rows <= 3; rows++) {
 					VariantGrid grid = new VariantGrid(cols, rows, bands);
@@ -130,6 +130,33 @@ class VariantGridTest {
 				.as("a fourth needs either 4112 across or 6168 down, and the packer declines rather than "
 						+ "quietly dropping one")
 				.isNull();
+	}
+
+	@Test
+	@DisplayName("three damage looks of every large painted vehicle fit a compressed sheet, none an RGBA8 one")
+	void paintedVehiclesFitCompressed() {
+		int[][] sprites = { { 1024, 1024, 1024, 1024 }, { 2048, 1024, 1024, 1024 }, { 2720, 1360 }, { 4088, 1360 } };
+		long[] texels = { 12_681_408L, 25_313_472L, 22_293_216L, 33_488_928L };
+		for (int i = 0; i < sprites.length; i++) {
+			int count = sprites[i].length / 2;
+			int[] widths = new int[count];
+			int[] heights = new int[count];
+			for (int s = 0; s < count; s++) {
+				widths[s] = sprites[i][s * 2];
+				heights[s] = sprites[i][s * 2 + 1];
+			}
+			AtlasLayout tile = AtlasLayout.pack(widths, heights, ModelAtlas.PADDING, ModelAtlas.MAX_COMPRESSED_SIZE,
+					BlockCompressor.BLOCK);
+
+			VariantGrid grid = VariantGrid.fit(3, tile.width(), tile.height(), SurfaceBake.PAINTED_BANDS,
+					ModelAtlas.MAX_COMPRESSED_SIZE);
+			assertThat(grid)
+					.as("%dx%d tile", tile.width(), tile.height())
+					.isNotNull();
+			assertThat((long) grid.sheetWidth(tile.width()) * grid.sheetHeight(tile.height())).isEqualTo(texels[i]);
+			assertThat(VariantGrid.fit(3, tile.width(), tile.height(), SurfaceBake.PAINTED_BANDS, ModelAtlas.MAX_SIZE))
+					.isNull();
+		}
 	}
 
 	@Test

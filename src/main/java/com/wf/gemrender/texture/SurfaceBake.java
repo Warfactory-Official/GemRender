@@ -7,9 +7,16 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 public final class SurfaceBake implements AutoCloseable {
+    /** Base, surface, emissive + coverage. */
     public static final int BANDS = 3;
 
+    /** Base, coverage: every material metallic 0, roughness 1, no normal map, no emission. */
+    public static final int PAINTED_BANDS = 2;
+
     private static final int FLAT_NORMAL = 128;
+
+    /** Surface texel every material of a {@link #PAINTED_BANDS} sheet would bake to. */
+    public static final int INERT_SURFACE = pack(FLAT_NORMAL, FLAT_NORMAL, 255, 0);
 
     private final NativeImage[] bands;
     private final int width;
@@ -22,7 +29,7 @@ public final class SurfaceBake implements AutoCloseable {
     }
 
     @Nullable
-    public static SurfaceBake of(MaterialMaps maps, boolean pbr) {
+    public static SurfaceBake of(MaterialMaps maps, int bands) {
         NativeImage base = read(maps.baseColor());
         if (maps.baseColor() != null && base == null) {
             return null;
@@ -39,11 +46,13 @@ public final class SurfaceBake implements AutoCloseable {
             int width = size(base, normal, orm, occlusion, emissive, true);
             int height = size(base, normal, orm, occlusion, emissive, false);
 
-            NativeImage[] out = new NativeImage[pbr ? BANDS : 1];
+            NativeImage[] out = new NativeImage[bands];
             out[0] = bakeBase(maps, base, occlusion, width, height);
-            if (pbr) {
+            if (bands == BANDS) {
                 out[1] = bakeSurface(maps, normal, orm, width, height);
-                out[2] = bakeEmissive(maps, emissive, paint, solid, width, height);
+            }
+            if (bands > 1) {
+                out[bands - 1] = bakeEmissive(maps, emissive, paint, solid, width, height);
             }
             return new SurfaceBake(out, width, height);
         } finally {
@@ -83,6 +92,9 @@ public final class SurfaceBake implements AutoCloseable {
     private static NativeImage bakeSurface(MaterialMaps maps, @Nullable NativeImage normal,
                                            @Nullable NativeImage orm, int width, int height) {
         NativeImage out = new NativeImage(width, height, false);
+        // Unmapped material on a painted sheet: glTF's default metallic 1 would turn it to metal.
+        float roughnessFactor = maps.pbr() ? maps.roughnessFactor() : 1.0f;
+        float metallicFactor = maps.pbr() ? maps.metallicFactor() : 0.0f;
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int nx = FLAT_NORMAL;
@@ -101,8 +113,8 @@ public final class SurfaceBake implements AutoCloseable {
                     metallic = blue(pixel);
                 }
 
-                Pixels.set(out, x, y, pack(nx, ny, scale(roughness, maps.roughnessFactor()),
-                        scale(metallic, maps.metallicFactor())));
+                Pixels.set(out, x, y, pack(nx, ny, scale(roughness, roughnessFactor),
+                        scale(metallic, metallicFactor)));
             }
         }
         return out;
@@ -128,6 +140,24 @@ public final class SurfaceBake implements AutoCloseable {
             }
         }
         return out;
+    }
+
+    /** This bake at {@code width x height}, no larger than it is. */
+    SurfaceBake shrunk(int width, int height) {
+        NativeImage[] out = new NativeImage[bands.length];
+        for (int band = 0; band < out.length; band++) {
+            out[band] = new NativeImage(width, height, false);
+            boolean coverage = band > 0 && band == out.length - 1;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    Pixels.set(out[band], x, y, SheetPreview.average(bands[band], 0, 0,
+                            SheetPreview.start(x, this.width, width), SheetPreview.start(y, this.height, height),
+                            SheetPreview.end(x, this.width, width), SheetPreview.end(y, this.height, height),
+                            coverage));
+                }
+            }
+        }
+        return new SurfaceBake(out, width, height);
     }
 
     private static int coverage(int alpha, boolean solid) {

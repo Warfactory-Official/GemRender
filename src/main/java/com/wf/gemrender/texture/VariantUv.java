@@ -10,15 +10,25 @@ package com.wf.gemrender.texture;
  * separates them at draw time is this, two floats on the instance.
  *
  * <p>Tiles run across in {@code u} and down in {@code v} <em>inside</em> a band, never across bands:
- * a PBR sheet's three bands stay the outer division of the sheet, so the offset from a base texel to
- * its surface texel is still the compile-time {@code 1/3} that {@code material/pbr.frag} adds. That
+ * a sheet's bands stay its outer division, so the offset from a base texel to the same texel of
+ * another band is a constant of the material shader. That
  * ordering is the whole reason variants cost no shader work beyond one addition.
+ *
+ * <p>{@code u >= REDUCED}: the tile is stored at half size, uv = mesh uv / 2 + (u - REDUCED, v). Pass both
+ * floats on as they are.
  */
 public record VariantUv(float u, float v) {
     /**
      * The only variant of a model that declares none, and the tile every mesh's uvs are baked into.
      */
     public static final VariantUv NONE = new VariantUv(0.0f, 0.0f);
+
+    /** Also in {@code skin_lbs.glsl}. */
+    static final float REDUCED = 4.0f;
+
+    static VariantUv reduced(float u, float v) {
+        return new VariantUv(REDUCED + u, v);
+    }
 
     public boolean isNone() {
         return u == 0.0f && v == 0.0f;

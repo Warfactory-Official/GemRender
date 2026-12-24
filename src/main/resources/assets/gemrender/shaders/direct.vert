@@ -43,12 +43,12 @@ layout(std430, binding = 19) readonly buffer _GrDraws {
 // Word of this multi-draw's first entry; < 0 => uniforms below.
 uniform int _gr_drawBase;
 uniform float _gr_alphaCutoff;
-uniform bool _gr_banded;
+uniform int _gr_bands;
 // Record words 29..33: texture slot ((array + 1) << 16 | layer, 0 = atlas unit), uv region.
 flat out int _gr_array;
 flat out float _gr_layer;
 flat out float _gr_cutoff;
-flat out int _gr_band;
+flat out int _gr_sheetBands;
 #endif
 
 out vec2 _gr_texCoord;
@@ -113,16 +113,16 @@ void main() {
     if (_gr_drawBase >= 0) {
         uint at = uint(_gr_drawBase) + uint(gl_DrawID) * 2u;
         _gr_cutoff = uintBitsToFloat(_gr_draws[at]);
-        _gr_band = int(_gr_draws[at + 1u]);
+        _gr_sheetBands = int(_gr_draws[at + 1u]);
     } else {
         _gr_cutoff = _gr_alphaCutoff;
-        _gr_band = _gr_banded ? 1 : 0;
+        _gr_sheetBands = _gr_bands;
     }
 #else
     vec4 region = _gr_uvRegion;
 #endif
-    _gr_texCoord = region.z == 0.0 ? _gr_uv + _gr_overlayUv.zw
-            : region.xy + (_gr_uv + _gr_overlayUv.zw) * region.zw;
+    vec2 meshUv = gemrender_variantUv(_gr_uv, _gr_overlayUv.zw);
+    _gr_texCoord = region.z == 0.0 ? meshUv : region.xy + meshUv * region.zw;
     _gr_lightCoord = _gr_light;
     _gr_tint = _gr_color * gemrender_unpackRgba8(_gr_extra.y);
     _gr_overlayCoord = _gr_overlayUv.xy;

@@ -1,15 +1,17 @@
 package com.wf.gemrender.iris;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.texture.AtlasTexture;
+import com.wf.gemrender.texture.CompressedTexture;
 import com.wf.gemrender.texture.LabPbr;
 import com.wf.gemrender.texture.SurfaceBake;
 //? if >=1.21 {
-import net.irisshaders.iris.pbr.loader.PBRTextureLoader;
+import net.irisshaders.iris.pbr.loader.PBRTextureLoader.PBRTextureConsumer;
 import net.irisshaders.iris.pbr.loader.PBRTextureLoaderRegistry;
 //?} else {
-/*import net.irisshaders.iris.texture.pbr.loader.PBRTextureLoader;
+/*import net.irisshaders.iris.texture.pbr.loader.PBRTextureLoader.PBRTextureConsumer;
 import net.irisshaders.iris.texture.pbr.loader.PBRTextureLoaderRegistry;
 *///?}
 import net.minecraft.client.Minecraft;
@@ -19,11 +21,12 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import java.io.File;
 import java.io.IOException;
 
-final class IrisPbrLoader implements PBRTextureLoader<AtlasTexture> {
+final class IrisPbrLoader {
     private static final boolean DUMP = Boolean.getBoolean("gemrender.dumpatlas");
 
     static void register() {
-        PBRTextureLoaderRegistry.INSTANCE.register(AtlasTexture.class, new IrisPbrLoader());
+        PBRTextureLoaderRegistry.INSTANCE.register(AtlasTexture.class, IrisPbrLoader::loadAtlas);
+        PBRTextureLoaderRegistry.INSTANCE.register(CompressedTexture.class, IrisPbrLoader::loadCompressed);
 
         GemRender.LOGGER.info("Registered a LabPBR loader for GemRender atlases; a shaderpack that "
                 + "reads normals and specular will get GemRender's material data rather than Iris's "
@@ -69,19 +72,11 @@ final class IrisPbrLoader implements PBRTextureLoader<AtlasTexture> {
         return out;
     }
 
-    @Override
-    public void load(AtlasTexture atlas, ResourceManager resources, PBRTextureConsumer consumer) {
-        NativeImage sheet = atlas.getPixels();
-        if (sheet == null || atlas.bands() < SurfaceBake.BANDS) {
-            GemRender.LOGGER.info("A shaderpack asked for the material data of a {} band atlas; "
-                    + "there is none to give", atlas.bands());
-            return;
-        }
-
+    private static void accept(NativeImage sheet, int bands, PBRTextureConsumer consumer) {
         GemRender.LOGGER.info("Building LabPBR normal and specular maps for a {}x{} atlas",
                 sheet.getWidth(), sheet.getHeight());
 
-        int band = sheet.getHeight() / atlas.bands();
+        int band = sheet.getHeight() / bands;
         NativeImage normal = normalMap(sheet, band);
         NativeImage specular = specularMap(sheet, band);
         dump(normal, "labpbr_n");
@@ -89,5 +84,38 @@ final class IrisPbrLoader implements PBRTextureLoader<AtlasTexture> {
 
         consumer.acceptNormalTexture(new DynamicTexture(normal));
         consumer.acceptSpecularTexture(new DynamicTexture(specular));
+    }
+
+    /** {@link SurfaceBake#PAINTED_BANDS}: one surface for the whole sheet. */
+    private static void acceptInert(PBRTextureConsumer consumer) {
+        consumer.acceptNormalTexture(texel(LabPbr.FLAT_NORMAL));
+        consumer.acceptSpecularTexture(texel(LabPbr.specular(SurfaceBake.INERT_SURFACE, 0)));
+    }
+
+    private static DynamicTexture texel(int colour) {
+        NativeImage image = new NativeImage(1, 1, false);
+        image.setPixelRGBA(0, 0, colour);
+        return new DynamicTexture(image);
+    }
+
+    private static void loadAtlas(AtlasTexture atlas, ResourceManager resources, PBRTextureConsumer consumer) {
+        if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
+            acceptInert(consumer);
+        } else if (atlas.bands() == SurfaceBake.BANDS && atlas.getPixels() != null) {
+            accept(atlas.getPixels(), atlas.bands(), consumer);
+        }
+    }
+
+    private static void loadCompressed(CompressedTexture atlas, ResourceManager resources,
+                                       PBRTextureConsumer consumer) {
+        if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
+            acceptInert(consumer);
+        } else if (atlas.bands() == SurfaceBake.BANDS) {
+            try (NativeImage sheet = new NativeImage(atlas.width(), atlas.height(), false)) {
+                GlStateManager._bindTexture(atlas.getId());
+                sheet.downloadTexture(0, false);
+                accept(sheet, atlas.bands(), consumer);
+            }
+        }
     }
 }

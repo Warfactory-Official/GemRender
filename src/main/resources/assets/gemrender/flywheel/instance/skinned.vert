@@ -2,6 +2,10 @@
 #include "gemrender:morph.glsl"
 #include "gemrender:paint_pack.glsl"
 
+// Read by material/off_sheet.vert, compiled after this file.
+#define GEMRENDER_SKINNED
+vec2 gemrender_meshUv;
+
 void flw_instanceVertex(in FlwInstance i) {
 
     int morphSet = flw_vertexOverlay.x;
@@ -20,8 +24,9 @@ void flw_instanceVertex(in FlwInstance i) {
     flw_vertexNormal = mat3(i.pose) * (mat3(skin) * normal);
 
     // Joints/weights live in flw_vertexLight/Color: read before those are overwritten.
+    gemrender_meshUv = flw_vertexTexCoord;
     if (i.jointUvBase == 0xFFFFFFFFu) {
-        flw_vertexTexCoord += i.uvOffset;
+        flw_vertexTexCoord = gemrender_variantUv(gemrender_meshUv, i.uvOffset);
     } else {
         int joints[GEMRENDER_INFLUENCES];
         float weights[GEMRENDER_INFLUENCES];
@@ -34,7 +39,8 @@ void flw_instanceVertex(in FlwInstance i) {
             }
         }
         int at = int(i.jointUvBase) + joints[dominant] * 2;
-        flw_vertexTexCoord += vec2(texelFetch(_gemrender_bones, at).r, texelFetch(_gemrender_bones, at + 1).r);
+        flw_vertexTexCoord = gemrender_variantUv(gemrender_meshUv,
+                vec2(texelFetch(_gemrender_bones, at).r, texelFetch(_gemrender_bones, at + 1).r));
     }
 
     if (i.paint == 0xFFFFFFFFu) {

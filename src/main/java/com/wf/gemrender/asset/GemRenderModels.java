@@ -119,9 +119,8 @@ public final class GemRenderModels {
      * second material, no second draw. Put the offset on the instance with
      * {@code instance.variant(model.variant(i))}.
      *
-     * <p>The ceiling is the sheet: every variant is a full copy of the model's textures, and the packer
-     * declines rather than exceeding 4096 pixels. A 64x64 mob texture has room for dozens; a model
-     * whose sheet is already 1028x3084 has room for three. And every variant's textures have to be the
+     * <p>Every variant is a full copy of the model's textures. Too many texels for one sheet: the variants
+     * after the first are stored at half size, then all of them smaller. Every variant's textures have to be the
      * same size as variant 0's, since they share one packed layout -- a skin of another size throws
      * with both sizes named rather than shipping a model wearing the wrong one.
      *
@@ -144,8 +143,7 @@ public final class GemRenderModels {
      * a geometry names no texture of its own, so the same hull is worn with a dozen. Each entry is a
      * whole texture rather than a substitution, because there is only ever one to substitute.
      *
-     * <p>The first skin is the base. All of them have to be the same size, and the sheet has the same
-     * 4096-pixel ceiling any other does.
+     * <p>The first skin is the base. All of them have to be the same size.
      */
     public static ModelCache.Handle<GemRenderGltfModel> skins(ResourceLocation id,
                                                               ResourceLocation geometry, List<ResourceLocation> skins) {
