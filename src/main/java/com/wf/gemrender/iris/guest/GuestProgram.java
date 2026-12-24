@@ -14,9 +14,5 @@ record GuestProgram(ExtendedShader shader, GlFramebuffer before, GlFramebuffer a
 
     void close() {
         shader.close();
-        before.destroy();
-        if (after != before) {
-            after.destroy();
-        }
     }
 }

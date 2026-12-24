@@ -160,10 +160,6 @@ final class GuestPrograms {
         } catch (IOException | RuntimeException e) {
             GemRender.LOGGER.error("Could not build GemRender's guest program over {} ({}); those copies are not "
                     + "drawn under this pack", source.getName(), name, e);
-            before.destroy();
-            if (after != before) {
-                after.destroy();
-            }
             return null;
         } finally {
             GuestBuild.end();
