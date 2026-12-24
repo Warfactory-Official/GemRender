@@ -109,6 +109,8 @@ public final class SlugData {
             }
             pixels.flip();
             int previous = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int previousUnpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             int id = glGenTextures();
             com.wf.gemrender.ui.CanvasTarget.own(id);
             GlStateManager._bindTexture(id);
@@ -122,6 +124,7 @@ public final class SlugData {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             GlStateManager._bindTexture(previous);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previousUnpack);
             imageTextures[island] = id;
         } finally {
             MemoryUtil.memFree(pixels);
@@ -154,6 +157,8 @@ public final class SlugData {
             pixels.position(0);
             pixels.limit(rows * WIDTH * 4);
             int previous = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int previousUnpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             texture = glGenTextures();
             com.wf.gemrender.ui.CanvasTarget.own(texture);
             GlStateManager._bindTexture(texture);
@@ -165,6 +170,7 @@ public final class SlugData {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             GlStateManager._bindTexture(previous);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previousUnpack);
             int error = glGetError();
             if (error != 0) {
                 com.wf.gemrender.GemRender.LOGGER.warn("SVG texture upload GL error 0x{} ({} texels)", Integer.toHexString(error), texelCount);
