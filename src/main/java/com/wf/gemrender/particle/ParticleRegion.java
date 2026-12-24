@@ -2,6 +2,7 @@ package com.wf.gemrender.particle;
 
 import dev.engine_room.flywheel.api.instance.InstanceType;
 import dev.engine_room.flywheel.api.model.Model;
+import com.wf.gemrender.effect.Effects;
 import dev.engine_room.flywheel.api.visual.Effect;
 import dev.engine_room.flywheel.api.visual.EffectVisual;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
@@ -121,9 +122,9 @@ public final class ParticleRegion implements AutoCloseable {
 
     private void tick() {
         Minecraft mc = Minecraft.getInstance();
-        ClientLevel level = mc.level;
+        ClientLevel level = Effects.liveLevel();
         if (readd != null) {
-            if (readd == current) {
+            if (readd == current && readd.level == level) {
                 VisualizationManager.get(readd.level)
                         .effects()
                         .queueAdd(readd);
@@ -214,7 +215,7 @@ public final class ParticleRegion implements AutoCloseable {
         }
 
         void close() {
-            VisualizationManager manager = VisualizationManager.get(level);
+            VisualizationManager manager = level == Effects.liveLevel() ? VisualizationManager.get(level) : null;
             if (manager != null) {
                 manager.effects()
                         .queueRemove(this);

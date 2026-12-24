@@ -8,9 +8,11 @@ import dev.engine_room.flywheel.api.visualization.VisualizationManager;
 import dev.engine_room.flywheel.lib.visual.AbstractVisual;
 import dev.engine_room.flywheel.lib.visual.SimpleDynamicVisual;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 
+import java.lang.ref.WeakReference;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -21,14 +23,28 @@ public final class Effects {
     public static final int NO_FLASH = 256;
     private static final Map<Object, Entry> LIVE = new IdentityHashMap<>();
     private static Level level;
+    private static WeakReference<Level> unloaded = new WeakReference<>(null);
     private static long frame;
     private static boolean installed;
 
     private Effects() {}
 
     public static boolean available(Level world) {
-        return installed && world != null && world == level && world == Minecraft.getInstance().level
+        return installed && world != null && world == level && world == liveLevel()
                 && VisualizationManager.supportsVisualization(world) && Volumetrics.getInstance().available();
+    }
+
+    /**
+     * The client's level; null from its unload event on. Vanilla still ticks and draws the unloaded level (leaving,
+     * dimension change), where {@link VisualizationManager#get} makes a new manager for it, never freed.
+     */
+    public static ClientLevel liveLevel() {
+        ClientLevel current = Minecraft.getInstance().level;
+        return current == unloaded.get() ? null : current;
+    }
+
+    static void unload(Level world) {
+        unloaded = new WeakReference<>(world);
     }
 
     /** Stable key (usually an entity); age/lifetime are ticks, scale is the family-specific block multiplier. */
@@ -69,7 +85,7 @@ public final class Effects {
     public static void beginFrame(float partialTick) {
         installed = true;
         frame++;
-        Level current = Minecraft.getInstance().level;
+        Level current = liveLevel();
         if (current != level) {
             for (Entry entry : LIVE.values()) remove(entry);
             LIVE.clear();
