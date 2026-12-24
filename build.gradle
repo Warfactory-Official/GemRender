@@ -508,6 +508,13 @@ abstract class KtxAutomaticModule implements TransformAction<org.gradle.api.arti
 
 configurations.named('jarJar') { attributes.attribute(ktxAutomatic, true) }
 
+// Not jar-in-jar: its metadata ignores classifiers, one jar per artifact survives loading.
+configurations { ktxNatives }
+
+tasks.named('jar') {
+    from(provider { configurations.ktxNatives.collect { zipTree(it) } }) { include '**/org/lwjgl/ktx/*ktx.*' }
+}
+
 def flywheelDep = flywheelVendored ? null : "dev.engine-room.flywheel:${flywheel_artifact}:${flywheel_version}"
 
 def modConf = { String name -> isLegacy ? "mod${name.capitalize()}" : name }
@@ -549,7 +556,7 @@ dependencies {
 
     for (platform in ['natives-linux', 'natives-windows', 'natives-macos', 'natives-macos-arm64']) {
         add(ktxRuntime, "org.lwjgl:lwjgl-ktx:${ktx_version}:${platform}") { transitive = false }
-        jarJar("org.lwjgl:lwjgl-ktx:${ktx_version}:${platform}") { transitive = false }
+        ktxNatives("org.lwjgl:lwjgl-ktx:${ktx_version}:${platform}") { transitive = false }
     }
 
     attributesSchema { attribute(ktxAutomatic) }
