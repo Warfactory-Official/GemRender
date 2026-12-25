@@ -3,6 +3,7 @@
   "id": "${mod_id}",
   "version": "${mod_version}",
   "name": "GemRender",
+  "icon": "assets/gemrender/icon.png",
   "description": "A GPU-driven model and animation renderer for Minecraft.",
   "license": "${mod_license}",${flywheel_vendored ? '\n  "accessWidener": "gemrender.accesswidener",\n  "jars": [{ "file": "META-INF/jars/flywheel-' + flywheel_vendored_version + '.jar" }],' : ''}
   "environment": "client",
