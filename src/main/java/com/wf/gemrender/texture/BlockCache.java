@@ -21,6 +21,10 @@ public final class BlockCache {
 
     static final String SUFFIX = ".bc7";
 
+    static final String PARTIAL = ".partial";
+
+    private static final long PARTIAL_MAX_MILLIS = 600_000L;
+
     private static final int MAGIC = 0x47524237;
 
     private static final int VERSION = 2;
@@ -183,9 +187,10 @@ public final class BlockCache {
         }
 
         Path file = root.resolve(key + SUFFIX);
-        Path partial = root.resolve(key + ".partial");
+        Path partial = null;
         try {
             Files.createDirectories(root);
+            partial = Files.createTempFile(root, key, PARTIAL);
 
             try (DataOutputStream out = new DataOutputStream(
                     new BufferedOutputStream(Files.newOutputStream(partial)))) {
@@ -206,7 +211,9 @@ public final class BlockCache {
                 GemRender.LOGGER.warn("Could not cache compressed blocks in {}; atlases will be encoded "
                         + "on every launch ({})", root, e.toString());
             }
-            discard(partial);
+            if (partial != null) {
+                discard(partial);
+            }
         }
     }
 
@@ -215,10 +222,14 @@ public final class BlockCache {
         long total = 0;
 
         try (Stream<Path> listing = Files.list(root)) {
-            for (Path entry : listing.filter(path -> path.getFileName()
-                            .toString()
-                            .endsWith(SUFFIX))
-                    .toList()) {
+            for (Path entry : listing.toList()) {
+                String name = entry.getFileName().toString();
+                if (name.endsWith(PARTIAL) && System.currentTimeMillis() - lastUsed(entry).toMillis() > PARTIAL_MAX_MILLIS) {
+                    discard(entry);
+                }
+                if (!name.endsWith(SUFFIX)) {
+                    continue;
+                }
                 try {
                     total += Files.size(entry);
                     entries.add(entry);

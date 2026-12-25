@@ -39,7 +39,7 @@ final class SvgBakeCache {
     @Nullable
     private static Path file(String key) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gameDirectory == null) {
+        if (mc == null || mc.gameDirectory == null || !BlockCache.instance().isEnabled()) {
             return null;
         }
         return mc.gameDirectory.toPath().resolve(BlockCache.DIRECTORY).resolve("svg").resolve(key + ".slug");
@@ -106,7 +106,7 @@ final class SvgBakeCache {
         if (path == null) {
             return;
         }
-        Path temp = path.resolveSibling(path.getFileName() + ".tmp");
+        Path temp = path.resolveSibling(path.getFileName() + "." + ProcessHandle.current().pid() + ".tmp");
         try {
             Files.createDirectories(path.getParent());
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(

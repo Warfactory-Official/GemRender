@@ -7,7 +7,12 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -159,6 +164,99 @@ class BlockCacheTest {
 					.toString())
 					.toList()).containsExactly("abc" + BlockCache.SUFFIX);
 		}
+	}
+
+	@Test
+	@DisplayName("two games writing one sheet never show a third a torn one")
+	void sharedDirectory(@TempDir Path root) throws Exception {
+		BlockCompressor.Blocks sheet = blocks(2048, 2048, (byte) 7);
+		var stop = new AtomicBoolean();
+		var games = Executors.newFixedThreadPool(3);
+		try {
+			var writers = new ArrayList<Future<?>>();
+			for (int game = 0; game < 2; game++) {
+				BlockCache cache = new BlockCache(root, 1L << 30);
+				writers.add(games.submit(() -> {
+					for (int i = 0; i < 60; i++) {
+						cache.write("abc", sheet);
+					}
+				}));
+			}
+			var reader = games.submit(() -> {
+				BlockCache cache = new BlockCache(root, 1L << 30);
+				int hits = 0;
+				while (!stop.get()) {
+					BlockCompressor.Blocks read = cache.read("abc");
+					if (read != null) {
+						assertThat(Arrays.equals(read.data(), sheet.data())).as("read %s", hits).isTrue();
+						hits++;
+					}
+				}
+				return hits;
+			});
+			for (var writer : writers) {
+				writer.get();
+			}
+			stop.set(true);
+			assertThat(reader.get()).isPositive();
+		} finally {
+			stop.set(true);
+			games.shutdown();
+		}
+		try (var listing = Files.list(root)) {
+			assertThat(listing.map(path -> path.getFileName().toString())).containsExactly("abc" + BlockCache.SUFFIX);
+		}
+	}
+
+	@Test
+	@DisplayName("a reader keeps its sheet or misses while another game evicts")
+	void evictedUnderAReader(@TempDir Path root) throws Exception {
+		BlockCompressor.Blocks sheet = blocks(1024, 1024, (byte) 9);
+		BlockCache writer = new BlockCache(root, BlockCompressor.blockBytes(1024, 1024) + 1024L);
+		BlockCache reader = new BlockCache(root, 1L << 30);
+		var writing = CompletableFuture.runAsync(() -> {
+			for (int i = 0; i < 120; i++) {
+				writer.write("k" + i % 3, sheet);
+			}
+		});
+		while (!writing.isDone()) {
+			for (int k = 0; k < 3; k++) {
+				BlockCompressor.Blocks read = reader.read("k" + k);
+				if (read != null) {
+					assertThat(Arrays.equals(read.data(), sheet.data())).isTrue();
+				}
+			}
+		}
+		writing.get();
+	}
+
+	@Test
+	@DisplayName("a game still writing a sheet cannot reach the one another game finished")
+	void unfinishedWriterStaysApart(@TempDir Path root) throws IOException {
+		BlockCompressor.Blocks sheet = blocks(64, 64, (byte) 7);
+		try (var other = Files.newOutputStream(root.resolve("abc" + BlockCache.PARTIAL))) {
+			other.write(new byte[100]);
+			BlockCache cache = new BlockCache(root, 1 << 20);
+			cache.write("abc", sheet);
+			other.write(new byte[100]);
+
+			BlockCompressor.Blocks read = cache.read("abc");
+			assertThat(read).isNotNull();
+			assertThat(read.data()).isEqualTo(sheet.data());
+		}
+	}
+
+	@Test
+	@DisplayName("the partial file of a game that died is removed, a fresh one is left alone")
+	void clearsAbandonedPartials(@TempDir Path root) throws IOException {
+		Path dead = Files.write(root.resolve("dead" + BlockCache.PARTIAL), new byte[64]);
+		Path fresh = Files.write(root.resolve("fresh" + BlockCache.PARTIAL), new byte[64]);
+		age(dead, 3_600_000);
+
+		new BlockCache(root, 1 << 20).write("abc", blocks(64, 32, (byte) 1));
+
+		assertThat(dead).doesNotExist();
+		assertThat(fresh).exists();
 	}
 
 	private static void age(Path entry, long millis) throws IOException {

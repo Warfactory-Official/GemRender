@@ -267,8 +267,8 @@ sheet. The same atlas costs **16 ms** on every launch after that.
 
 Entries are named by a hash of the pixels, so nothing has to be invalidated: a pack that changes a
 texture stitches a different sheet and asks a different question. The directory is capped at 2 GB
-and evicts least-recently-used; `-Dgemrender.blockcache=<MB>` changes the cap, and `0` switches the
-cache off. Deleting the directory is always safe.
+and evicts least-recently-used; `-Dgemrender.blockcache=<MB>` changes the cap, and `0` switches
+this cache and the SVG bakes off. Several games may share one directory. Deleting the directory is always safe.
 
 ---
 
