@@ -9,6 +9,7 @@ uniform vec2 _gr_viewSize;
 layout(location = 0) out vec4 _gr_fragColor;
 
 const int TAPS = 16;
+const float RIM_PX = 1.25, RIM_LIGHT = 0.85, RIM = 0.6;
 
 vec2 tapOffset(int i) {
     float a = float(i & 7) * 0.7853982;
@@ -25,12 +26,21 @@ void main() {
         }
     }
     vec4 sharp = sum / float(_gr_scale * _gr_scale);
+    vec2 centre = (vec2(pixel) + 0.5) / _gr_viewSize;
+    // Front sight: light rim where the world shows beside it.
+    float front = texture(_gr_mask, centre).g;
+    if (front > 0.01) {
+        float open = 0.0;
+        for (int i = 0; i < 8; i++) {
+            open = max(open, 1.0 - texture(_gr_layer, centre + tapOffset(i) * RIM_PX / _gr_viewSize).a);
+        }
+        sharp.rgb = mix(sharp.rgb, vec3(RIM_LIGHT * sharp.a), front * open * RIM);
+    }
     _gr_fragColor = sharp;
     if (_gr_blur <= 0.0) {
         return;
     }
     vec2 size = vec2(textureSize(_gr_layer, 0));
-    vec2 centre = (vec2(pixel) + 0.5) / _gr_viewSize;
     vec2 step = vec2(_gr_blur) / size;
     float m = texture(_gr_mask, centre).r;
     for (int i = 0; i < TAPS; i++) {

@@ -87,7 +87,7 @@ in vec3 _gr_lightPos;
 #define GR_LAST_BAND vec2(0.0, 1.0 - 1.0 / float(GR_BANDS))
 
 layout(location = 0) out vec4 _gr_fragColor;
-// Hand layer only: rear-sight weight in r (unbound draw buffer elsewhere).
+// Hand layer only: rear-sight weight in r, front-sight in g (unbound draw buffer elsewhere).
 layout(location = 2) out vec4 _gr_rearOut;
 #ifdef GEMRENDER_LIGHTS
 layout(location = 1) out vec4 _grl_irOut;
@@ -184,9 +184,11 @@ void main() {
         lit = mix(lit, colour.rgb, glow);
     }
 
+    float frontMask = 0.0;
     if (_gr_focusA.w > 0.0) {
         float front = 1.0 - smoothstep(0.6 * _gr_focusB.w, _gr_focusB.w, distance(_gr_posedPos, _gr_focusA.xyz));
         lit = mix(lit, colour.rgb + vec3(_gr_focusC.w), front * _gr_focusA.w);
+        frontMask = front * _gr_focusA.w;
     }
 
     vec4 overlay = texture(_gr_overlayTex, _gr_overlayCoord);
@@ -194,5 +196,5 @@ void main() {
 
     lit = mix(lit, _gr_fogColour.rgb, _gr_fogged(_gr_posedPos));
     _gr_fragColor = vec4(lit, _gr_opaquePass ? 1.0 : colour.a);
-    _gr_rearOut = vec4(rearMask, 0.0, 0.0, 1.0);
+    _gr_rearOut = vec4(rearMask, frontMask, 0.0, 1.0);
 }
