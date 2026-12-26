@@ -253,7 +253,7 @@ because that is the moment the answer can have changed.
 back when frames get slower than they were before loading. Two limits in `config/wf-hardware.properties`:
 `gemrender.modelLoaders` (threads), `gemrender.loadPixelsMb` (off-heap pixels of sheets being painted). Parsing,
 material baking, atlas stitching and mesh building are arithmetic; the texture registrations route
-themselves through `RenderSystem.recordRenderCall`, and the vertex upload happens on the render
+themselves through a render-thread queue with a time budget per frame, and the vertex upload happens on the render
 thread on the model's first draw. A `Builder` passed to `GemRenderModels.built` runs there too, so it
 must build geometry and nothing else — no GL, no render state, no `Minecraft` field that is only safe
 on the render thread.

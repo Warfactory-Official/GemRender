@@ -17,6 +17,8 @@
 - Sheets being painted share an off-heap limit: `gemrender.loadPixelsMb` in `wf-hardware.properties`.
 - Cached sheet found by its source files, without decoding them.
 - Uncompressed sheets keep no copy in main memory.
+- Finished sheets upload in 2 MB strips, 3 ms per frame in a level. Eight vehicles from a filled block cache, longest
+  frame: 312-2113 -> 54-77 ms.
 - Painted sheets: BC7 (was RGBA8), and no surface band where every material is metallic 0, roughness 1 without normal
   map or emission. Three 1024 px variants: 36 -> 6 MB.
 - Sheet limit 8192 px per side for compressed sheets (4096 with a normal or metallic-roughness map).

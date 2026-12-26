@@ -8,6 +8,7 @@ import com.wf.gemrender.gltf.GemRenderGltfModel;
 import com.wf.gemrender.gltf.GemRenderPartsModel;
 import com.wf.gemrender.gltf.GltfImporter;
 import com.wf.gemrender.render.MorphBuffer;
+import com.wf.gemrender.render.RenderThread;
 import com.wf.gemrender.texture.ModelTextures;
 import com.wf.gemrender.vector.SvgImages;
 import com.wf.gemrender.vendor.jgltf.GltfResourceHook;
@@ -249,6 +250,7 @@ public final class GemRenderModels {
         PARTS.quiesce();
         BUILT.quiesce();
         SvgImages.quiesce();
+        RenderThread.finish();
 
         MorphBuffer.getInstance().reset();
         GltfResourceHook.clearCache();

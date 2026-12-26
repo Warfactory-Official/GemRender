@@ -13,6 +13,9 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Internal
 public final class FrameBoundary {
+    private static final long LEVEL_NANOS = 3_000_000L;
+    private static final long MENU_NANOS = 10_000_000L;
+
     private FrameBoundary() {
     }
 
@@ -23,9 +26,11 @@ public final class FrameBoundary {
                 .endFrame();
         FrameCost.getInstance()
                 .endFrame();
+        boolean level = Minecraft.getInstance().level != null;
+        RenderThread.run(level ? LEVEL_NANOS : MENU_NANOS);
         DirectStaging.frame();
-        BlockCompute.HERE.frame(Minecraft.getInstance().level != null);
+        BlockCompute.HERE.frame(level);
         ModelCache.nextFrame();
-        LoadPace.HERE.frame(System.nanoTime(), Minecraft.getInstance().level != null);
+        LoadPace.HERE.frame(System.nanoTime(), level);
     }
 }

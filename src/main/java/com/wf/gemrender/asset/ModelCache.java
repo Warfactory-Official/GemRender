@@ -31,7 +31,7 @@ import java.util.concurrent.*;
  * <p>Nothing here touches the GPU. An import parses, bakes its material maps, stitches an atlas and
  * builds meshes, all of which is arithmetic; the two places it does reach for a GL object --
  * registering a texture, uploading a compressed atlas -- already route themselves through
- * {@code RenderSystem.recordRenderCall}, and the vertex upload is separate and happens on the first
+ * {@link RenderThread#later}, and the vertex upload is separate and happens on the first
  * draw. See {@code ResidentModels}.
  *
  * <p>{@link Handle#get()} answers only once the import's queued render calls have run: a fence queued

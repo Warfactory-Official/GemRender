@@ -202,8 +202,7 @@ public final class ModelAtlas {
             return null;
         }
         UPGRADES.cancel(atlasId);
-        CompressedTexture texture = new CompressedTexture(blocks, bands);
-        RenderThread.later(() -> register(atlasId, texture));
+        publish(atlasId, blocks, bands);
         logCompressed(atlasId, blocks, bands, "found by its files", start);
         return placed(atlasId, materials, wanted, plan);
     }
@@ -257,8 +256,7 @@ public final class ModelAtlas {
         BlockCompressor.Blocks blocks = BlockCache.instance()
                 .read(key);
         if (blocks != null) {
-            CompressedTexture texture = new CompressedTexture(blocks, bands);
-            RenderThread.later(() -> register(atlasId, texture));
+            publish(atlasId, blocks, bands);
             sheet.close();
             logCompressed(atlasId, blocks, bands, "read from the block cache", start);
             return;
@@ -304,6 +302,7 @@ public final class ModelAtlas {
             }
 
             CompressedTexture texture = new CompressedTexture(blocks, bands);
+            RenderThread.steps(texture::upload);
             return new SheetUpgrades.Swap() {
                 @Override
                 public void apply() {
@@ -312,6 +311,7 @@ public final class ModelAtlas {
 
                 @Override
                 public void discard() {
+                    texture.discard();
                 }
             };
         } finally {
@@ -398,9 +398,14 @@ public final class ModelAtlas {
                 .register(atlasId, new AtlasTexture(sheet, bands)));
     }
 
+    private static void publish(ResourceLocation atlasId, BlockCompressor.Blocks blocks, int bands) {
+        CompressedTexture texture = new CompressedTexture(blocks, bands);
+        RenderThread.steps(texture::upload);
+        RenderThread.later(() -> register(atlasId, texture));
+    }
+
     /** Render thread. Replaces and frees whatever holds the id. */
     private static void register(ResourceLocation atlasId, CompressedTexture texture) {
-        texture.upload();
         Minecraft.getInstance()
                 .getTextureManager()
                 .register(atlasId, texture);

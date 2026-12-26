@@ -6,7 +6,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL13C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -19,11 +19,16 @@ import com.mojang.blaze3d.textures.TextureFormat;
 *///?}
 
 public final class CompressedTexture extends AbstractTexture {
+    private static final int STRIP_BYTES = 2 << 20;
+    /** Render thread. Kept: a fresh buffer per sheet spends more on page faults than on the copy. */
+    private static ByteBuffer strip;
+
     private final int width;
     private final int height;
     private final int glFormat;
     private final int bands;
     private byte[] blocks;
+    private int uploaded;
 
     public CompressedTexture(BlockCompressor.Blocks compressed, int bands) {
         this.width = compressed.width();
@@ -49,22 +54,43 @@ public final class CompressedTexture extends AbstractTexture {
         return BlockCompressor.blockBytes(width, height);
     }
 
-    public void upload() {
+    /** One strip; true => complete. Register it only then. */
+    boolean upload() {
         RenderSystem.assertOnRenderThread();
         if (blocks == null) {
-            return;
+            return true;
         }
+        if (uploaded == 0) {
+            allocate();
+        }
+        strip();
+        if (uploaded < blocks.length) {
+            return false;
+        }
+        blocks = null;
+        return true;
+    }
 
+    /** Never registered. */
+    void discard() {
+        blocks = null;
+        //? if >=26.1 {
+        /*close();
+         *///?} else {
+        releaseId();
+        //?}
+    }
+
+    private void allocate() {
         //? if >=26.1 {
         /*// Declared RGBA8, stored BC7: GlDevice allocates with glTexImage2D (mutable) => level 0 respecified.
         // Sampling is format-agnostic; nothing copies into or out of this texture.
         texture = RenderSystem.getDevice().createTexture(() -> "gemrender:bc7_atlas", GpuTexture.USAGE_TEXTURE_BINDING,
                 TextureFormat.RGBA8, width, height, 1, 1);
         GlStateManager._bindTexture(((GlTexture) texture).glId());
-        compressedImage();
+        storage();
         sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         textureView = RenderSystem.getDevice().createTextureView(texture);
-        blocks = null;
         *///?} else {
         GlStateManager._bindTexture(getId());
 
@@ -75,23 +101,36 @@ public final class CompressedTexture extends AbstractTexture {
         GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
 
-        compressedImage();
+        storage();
 
         blur = false;
         mipmap = false;
-        blocks = null;
         //?}
     }
 
-    private void compressedImage() {
-        ByteBuffer data = MemoryUtil.memAlloc(blocks.length);
-        try {
-            data.put(blocks)
-                    .flip();
-            GL13.glCompressedTexImage2D(GL11.GL_TEXTURE_2D, 0, glFormat, width, height, 0, data);
-        } finally {
-            MemoryUtil.memFree(data);
+    private void storage() {
+        GL13C.nglCompressedTexImage2D(GL11.GL_TEXTURE_2D, 0, glFormat, width, height, 0, blocks.length, MemoryUtil.NULL);
+    }
+
+    private void strip() {
+        int rowBytes = BlockCompressor.blockBytes(width, 4);
+        int bytes = Math.min(blocks.length - uploaded, Math.max(1, STRIP_BYTES / rowBytes) * rowBytes);
+        if (strip == null || strip.capacity() < bytes) {
+            MemoryUtil.memFree(strip);
+            strip = MemoryUtil.memAlloc(Math.max(bytes, STRIP_BYTES));
         }
+        strip.clear()
+                .put(blocks, uploaded, bytes)
+                .flip();
+        int y = uploaded / rowBytes * 4;
+        //? if >=26.1 {
+        /*GlStateManager._bindTexture(((GlTexture) texture).glId());
+         *///?} else {
+        GlStateManager._bindTexture(getId());
+        //?}
+        GL13C.glCompressedTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, y, width, Math.min(bytes / rowBytes * 4, height - y),
+                glFormat, strip);
+        uploaded += bytes;
     }
 
     //? if <26.1 {
