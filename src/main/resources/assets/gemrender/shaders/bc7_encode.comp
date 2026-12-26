@@ -1,0 +1,497 @@
+#version 430 core
+// BC7, modes 1 3 4 5 6 7. Endpoint fit and partition ranking after Intel ISPC Texture Compressor
+// (c) 2016-2024 Intel Corporation, MIT.
+
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 9) restrict readonly buffer Pixels { uint pixels[]; };
+layout(std430, binding = 10) restrict writeonly buffer Encoded { uvec4 encoded[]; };
+
+uniform ivec2 _gr_size;
+
+// Best-ranked partitions tried per block. 8 / 6 / 8: 1.5x the time, +0.1..0.4 dB.
+const uint PARTS1 = 4u;
+const uint PARTS3 = 3u;
+const uint PARTS7 = 4u;
+
+const uint ALL = 0xFFFFu;
+const float FAR = 3.0e38;
+
+const uint P_NONE = 0u;
+const uint P_EACH = 1u;
+const uint P_SHARED = 2u;
+
+const int WEIGHTS[28] = int[28](
+    0, 21, 43, 64,
+    0, 9, 18, 27, 37, 46, 55, 64,
+    0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64
+);
+
+const uint SECOND[64] = uint[64](
+    0xCCCCu, 0x8888u, 0xEEEEu, 0xECC8u, 0xC880u, 0xFEECu, 0xFEC8u, 0xEC80u,
+    0xC800u, 0xFFECu, 0xFE80u, 0xE800u, 0xFFE8u, 0xFF00u, 0xFFF0u, 0xF000u,
+    0xF710u, 0x008Eu, 0x7100u, 0x08CEu, 0x008Cu, 0x7310u, 0x3100u, 0x8CCEu,
+    0x088Cu, 0x3110u, 0x6666u, 0x366Cu, 0x17E8u, 0x0FF0u, 0x718Eu, 0x399Cu,
+    0xAAAAu, 0xF0F0u, 0x5A5Au, 0x33CCu, 0x3C3Cu, 0x55AAu, 0x9696u, 0xA55Au,
+    0x73CEu, 0x13C8u, 0x324Cu, 0x3BDCu, 0x6996u, 0xC33Cu, 0x9966u, 0x0660u,
+    0x0272u, 0x04E4u, 0x4E40u, 0x2720u, 0xC936u, 0x936Cu, 0x39C6u, 0x639Cu,
+    0x9336u, 0x9CC6u, 0x817Eu, 0xE718u, 0xCCF0u, 0x0FCCu, 0x7744u, 0xEE22u
+);
+const uint ANCHOR[64] = uint[64](
+    15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u,
+    15u, 2u, 8u, 2u, 2u, 8u, 8u, 15u, 2u, 8u, 2u, 2u, 8u, 8u, 2u, 2u,
+    15u, 15u, 6u, 8u, 2u, 8u, 15u, 15u, 2u, 8u, 2u, 2u, 2u, 15u, 15u, 6u,
+    6u, 2u, 6u, 8u, 15u, 15u, 2u, 2u, 15u, 15u, 15u, 15u, 15u, 2u, 2u, 15u
+);
+
+vec4 texel[16];
+bool opaque;
+
+struct Block {
+    float err;
+    uint mode;
+    uint part;
+    uint rotation;
+    uint swapped;
+    ivec4 a[2];
+    ivec4 b[2];
+    uvec2 index[2];
+};
+
+Block best;
+
+int weight(uint bits, uint i) {
+    return WEIGHTS[(1u << bits) - 4u + i];
+}
+
+uint at(uvec2 index, uint k) {
+    return index[k >> 3u] >> ((k & 7u) * 4u) & 15u;
+}
+
+float sq(vec4 v) {
+    return dot(v, v);
+}
+
+// ---- endpoints ----
+
+ivec4 toLevel(vec4 v, uint total, int p) {
+    float top = float((1 << total) - 1);
+    return clamp(ivec4(floor((v / 255.0 * top - float(p)) * 0.5 + 0.5)) * 2 + p, p, (1 << total) - 2 + p);
+}
+
+ivec4 toByte(ivec4 q, uint total) {
+    ivec4 v = q << (8u - total);
+    return v | v >> total;
+}
+
+void quantise(vec4 a, vec4 b, vec4 chan, uint total, uint pbits, out ivec4 qa, out ivec4 qb) {
+    if (pbits == P_NONE) {
+        float top = float((1 << total) - 1);
+        qa = clamp(ivec4(a / 255.0 * top + 0.5), 0, int(top));
+        qb = clamp(ivec4(b / 255.0 * top + 0.5), 0, int(top));
+        return;
+    }
+    ivec4 a0 = toLevel(a, total, 0);
+    ivec4 a1 = toLevel(a, total, 1);
+    ivec4 b0 = toLevel(b, total, 0);
+    ivec4 b1 = toLevel(b, total, 1);
+    float gainA = sq((a - vec4(toByte(a0, total))) * chan) - sq((a - vec4(toByte(a1, total))) * chan);
+    float gainB = sq((b - vec4(toByte(b0, total))) * chan) - sq((b - vec4(toByte(b1, total))) * chan);
+    if (pbits == P_SHARED) {
+        gainA += gainB;
+        gainB = gainA;
+    } else if (opaque && chan.w > 0.0) {
+        // Alpha 255 needs p = 1.
+        gainA = gainB = 1.0;
+    }
+    qa = gainA > 0.0 ? a1 : a0;
+    qb = gainB > 0.0 ? b1 : b0;
+}
+
+void segment(uint mask, vec4 chan, out vec4 a, out vec4 b) {
+    float n = 0.0;
+    vec4 mean = vec4(0.0);
+    for (uint k = 0u; k < 16u; k++) {
+        if ((mask >> k & 1u) != 0u) {
+            n += 1.0;
+            mean += texel[k];
+        }
+    }
+    mean *= chan / n;
+
+    mat4 covariance = mat4(1.0e-6);
+    for (uint k = 0u; k < 16u; k++) {
+        if ((mask >> k & 1u) != 0u) {
+            vec4 d = (texel[k] * chan - mean) / 256.0;
+            covariance += outerProduct(d, d);
+        }
+    }
+    vec4 axis = chan;
+    for (int i = 0; i < 8; i++) {
+        axis = covariance * axis * chan;
+        axis /= max(length(axis), 1.0e-20);
+    }
+
+    float low = FAR;
+    float high = -FAR;
+    for (uint k = 0u; k < 16u; k++) {
+        if ((mask >> k & 1u) != 0u) {
+            float along = dot(axis, texel[k] * chan - mean);
+            low = min(low, along);
+            high = max(high, along);
+        }
+    }
+    if (high - low < 1.0) {
+        low -= 0.5;
+        high += 0.5;
+    }
+    a = clamp(mean + axis * low, 0.0, 255.0);
+    b = clamp(mean + axis * high, 0.0, 255.0);
+}
+
+/** Least squares for fixed indices. */
+void refit(uint mask, vec4 chan, uint bits, uvec2 index, inout vec4 a, inout vec4 b) {
+    float top = float((1u << bits) - 1u);
+    float n = 0.0;
+    float q1 = 0.0;
+    float q2 = 0.0;
+    vec4 sum = vec4(0.0);
+    vec4 sumQ = vec4(0.0);
+    for (uint k = 0u; k < 16u; k++) {
+        if ((mask >> k & 1u) != 0u) {
+            float q = float(at(index, k)) / top;
+            vec4 v = texel[k] * chan;
+            n += 1.0;
+            q1 += q;
+            q2 += q * q;
+            sum += v;
+            sumQ += v * q;
+        }
+    }
+    float det = n * q2 - q1 * q1;
+    if (det < 1.0e-4) {
+        a = b = sum / n;
+        return;
+    }
+    vec4 slope = (sumQ * n - sum * q1) / det;
+    a = clamp((sum - slope * q1) / n, 0.0, 255.0);
+    b = clamp((sum - slope * q1) / n + slope, 0.0, 255.0);
+}
+
+// ---- indices ----
+
+float assign(uint mask, vec4 chan, ivec4 a, ivec4 b, uint bits, out uvec2 index) {
+    int levels = 1 << bits;
+    vec4 span = vec4(b - a) * chan;
+    float scale = float(levels) / max(sq(span), 1.0e-6);
+    float err = 0.0;
+    index = uvec2(0u);
+    for (uint k = 0u; k < 16u; k++) {
+        if ((mask >> k & 1u) == 0u) {
+            continue;
+        }
+        int q = clamp(int(dot(texel[k] - vec4(a), span) * scale + 0.5), 1, levels - 1);
+        ivec4 mixed0 = (a * 64 + (b - a) * weight(bits, uint(q - 1)) + 32) >> 6;
+        ivec4 mixed1 = (a * 64 + (b - a) * weight(bits, uint(q)) + 32) >> 6;
+        float err0 = sq((vec4(mixed0) - texel[k]) * chan);
+        float err1 = sq((vec4(mixed1) - texel[k]) * chan);
+        index[k >> 3u] |= uint(err0 < err1 ? q - 1 : q) << ((k & 7u) * 4u);
+        err += min(err0, err1);
+    }
+    return err;
+}
+
+float fit(uint mask, vec4 chan, uint total, uint pbits, uint bits, int rounds, out ivec4 qa, out ivec4 qb,
+          out uvec2 index) {
+    vec4 a;
+    vec4 b;
+    segment(mask, chan, a, b);
+    float least = FAR;
+    for (int round = 0; round <= rounds; round++) {
+        ivec4 triedA;
+        ivec4 triedB;
+        uvec2 triedIndex;
+        quantise(a, b, chan, total, pbits, triedA, triedB);
+        float err = assign(mask, chan, toByte(triedA, total), toByte(triedB, total), bits, triedIndex);
+        if (err >= least) {
+            break;
+        }
+        least = err;
+        qa = triedA;
+        qb = triedB;
+        index = triedIndex;
+        if (err == 0.0) {
+            break;
+        }
+        refit(mask, chan, bits, triedIndex, a, b);
+    }
+    return least;
+}
+
+// ---- modes ----
+
+void rotate(uint channel) {
+    for (uint k = 0u; k < 16u; k++) {
+        float moved = texel[k][channel];
+        texel[k][channel] = texel[k].w;
+        texel[k].w = moved;
+    }
+}
+
+bool splits(uint mode) {
+    return mode == 1u || mode == 3u || mode == 7u;
+}
+
+void attempt(uint mode, uint part, uint rotation, uint swapped) {
+    bool paired = splits(mode);
+    bool scalar = mode == 4u || mode == 5u;
+    if (rotation < 3u) {
+        rotate(rotation);
+    }
+
+    Block tried;
+    tried.mode = mode;
+    tried.part = part;
+    tried.rotation = rotation;
+    tried.swapped = swapped;
+    tried.err = 0.0;
+    for (int j = 0; j < (mode == 6u ? 1 : 2); j++) {
+        uint mask = !paired ? ALL : j == 0 ? ~SECOND[part] & ALL : SECOND[part];
+        vec4 chan = mode >= 6u ? vec4(1.0) : scalar && j == 1 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0, 1.0, 1.0, 0.0);
+        uint total = mode == 1u ? 7u : mode == 7u ? 6u : mode == 5u ? 7u + uint(j) : mode == 4u ? 5u + uint(j) : 8u;
+        uint pbits = scalar ? P_NONE : mode == 1u ? P_SHARED : P_EACH;
+        uint bits = mode == 6u ? 4u : mode == 1u || mode == 4u && uint(j) != swapped ? 3u : 2u;
+        tried.err += fit(mask, chan, total, pbits, bits, paired ? 1 : 2, tried.a[j], tried.b[j], tried.index[j]);
+        if (tried.err >= best.err) {
+            break;
+        }
+    }
+    if (tried.err < best.err) {
+        best = tried;
+    }
+    if (rotation < 3u) {
+        rotate(rotation);
+    }
+}
+
+/** Squared distance off the best line, four texel moments in. */
+float residual(float n, vec4 sum, mat4 squares, vec4 chan) {
+    mat4 covariance = (squares - outerProduct(sum, sum) / n) / 65536.0;
+    vec4 axis = chan;
+    for (int i = 0; i < 4; i++) {
+        axis = covariance * axis + 1.0e-9 * chan;
+        axis /= max(length(axis), 1.0e-20);
+    }
+    float trace = covariance[0][0] + covariance[1][1] + covariance[2][2] + covariance[3][3];
+    return max(trace - length(covariance * axis), 0.0);
+}
+
+void rank(out float score[64]) {
+    vec4 chan = opaque ? vec4(1.0, 1.0, 1.0, 0.0) : vec4(1.0);
+    vec4 sum = vec4(0.0);
+    mat4 squares = mat4(0.0);
+    for (uint k = 0u; k < 16u; k++) {
+        vec4 v = texel[k] * chan;
+        sum += v;
+        squares += outerProduct(v, v);
+    }
+    for (int part = 0; part < 64; part++) {
+        float n = 0.0;
+        vec4 sum1 = vec4(0.0);
+        mat4 squares1 = mat4(0.0);
+        for (uint k = 0u; k < 16u; k++) {
+            if ((SECOND[part] >> k & 1u) != 0u) {
+                vec4 v = texel[k] * chan;
+                n += 1.0;
+                sum1 += v;
+                squares1 += outerProduct(v, v);
+            }
+        }
+        score[part] = residual(n, sum1, squares1, chan) + residual(16.0 - n, sum - sum1, squares - squares1, chan);
+    }
+}
+
+uint nextPart(inout float score[64]) {
+    uint least = 0u;
+    for (uint part = 1u; part < 64u; part++) {
+        if (score[part] < score[least]) {
+            least = part;
+        }
+    }
+    score[least] = FAR;
+    return least;
+}
+
+/** Mode 5, endpoints 7 bit, weight 21: every byte exact. */
+void flatColour(ivec4 colour) {
+    best.err = 0.0;
+    best.mode = 5u;
+    best.part = 0u;
+    best.rotation = 3u;
+    best.swapped = 0u;
+    best.a[0] = colour >> 1;
+    best.b[0] = best.a[0];
+    for (int c = 0; c < 3; c++) {
+        for (int step = -1; step <= 1; step++) {
+            int b = clamp(best.a[0][c] + step, 0, 127);
+            ivec4 ends = toByte(ivec4(best.a[0][c], b, 0, 0), 7u);
+            if ((ends.x * 43 + ends.y * 21 + 32) >> 6 == colour[c]) {
+                best.b[0][c] = b;
+            }
+        }
+    }
+    best.a[1] = best.b[1] = colour;
+    best.index[0] = uvec2(0x11111111u);
+    best.index[1] = uvec2(0u);
+}
+
+// ---- bits ----
+
+uvec4 stream;
+uint written;
+
+void put(int value, uint bits) {
+    uint word = written >> 5u;
+    uint bit = written & 31u;
+    stream[word] |= uint(value) << bit;
+    if (bit + bits > 32u) {
+        stream[word + 1u] |= uint(value) >> (32u - bit);
+    }
+    written += bits;
+}
+
+void putIndices(int slot, uint bits) {
+    bool paired = splits(best.mode);
+    int top = (1 << bits) - 1;
+    for (uint k = 0u; k < 16u; k++) {
+        int j = !paired ? slot : int(SECOND[best.part] >> k & 1u);
+        uint anchor = paired && j == 1 ? ANCHOR[best.part] : 0u;
+        int q = int(at(best.index[j], k));
+        if (at(best.index[j], anchor) > uint(top) >> 1u) {
+            q = top - q;
+        }
+        put(q, k == anchor ? bits - 1u : bits);
+    }
+}
+
+/** Endpoints swapped where the anchor index would need its top bit. */
+void order(int j, uint bits) {
+    uint anchor = splits(best.mode) && j == 1 ? ANCHOR[best.part] : 0u;
+    if (at(best.index[j], anchor) >= 1u << (bits - 1u)) {
+        ivec4 a = best.a[j];
+        best.a[j] = best.b[j];
+        best.b[j] = a;
+    }
+}
+
+uvec4 pack() {
+    uint mode = best.mode;
+    stream = uvec4(0u);
+    written = 0u;
+    put(1 << mode, mode + 1u);
+
+    if (mode == 4u || mode == 5u) {
+        uint colourBits = mode == 4u && best.swapped == 1u ? 3u : 2u;
+        uint scalarBits = mode == 4u && best.swapped == 0u ? 3u : 2u;
+        uint total = mode == 4u ? 5u : 7u;
+        order(0, colourBits);
+        order(1, scalarBits);
+        put(int(best.rotation + 1u & 3u), 2u);
+        if (mode == 4u) {
+            put(int(best.swapped), 1u);
+        }
+        for (int c = 0; c < 3; c++) {
+            put(best.a[0][c], total);
+            put(best.b[0][c], total);
+        }
+        put(best.a[1].w, total + 1u);
+        put(best.b[1].w, total + 1u);
+        putIndices(int(best.swapped), 2u);
+        putIndices(1 - int(best.swapped), mode == 4u ? 3u : 2u);
+        return stream;
+    }
+
+    int slots = mode == 6u ? 1 : 2;
+    uint bits = mode == 6u ? 4u : mode == 1u ? 3u : 2u;
+    uint stored = mode == 1u ? 6u : mode == 7u ? 5u : 7u;
+    for (int j = 0; j < slots; j++) {
+        order(j, bits);
+    }
+    if (slots == 2) {
+        put(int(best.part), 6u);
+    }
+    for (int c = 0; c < (mode >= 6u ? 4 : 3); c++) {
+        for (int j = 0; j < slots; j++) {
+            put(best.a[j][c] >> 1, stored);
+            put(best.b[j][c] >> 1, stored);
+        }
+    }
+    for (int j = 0; j < slots; j++) {
+        put(best.a[j].x & 1, 1u);
+        if (mode != 1u) {
+            put(best.b[j].x & 1, 1u);
+        }
+    }
+    putIndices(0, bits);
+    return stream;
+}
+
+void main() {
+    ivec2 blocks = (_gr_size + 3) / 4;
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= uint(blocks.x * blocks.y)) {
+        return;
+    }
+    ivec2 origin = ivec2(int(id) % blocks.x, int(id) / blocks.x) * 4;
+    uint first = 0u;
+    bool same = true;
+    opaque = true;
+    for (int k = 0; k < 16; k++) {
+        ivec2 p = min(origin + ivec2(k & 3, k >> 2), _gr_size - 1);
+        uint pixel = pixels[p.y * _gr_size.x + p.x];
+        first = k == 0 ? pixel : first;
+        same = same && pixel == first;
+        opaque = opaque && pixel >> 24u == 255u;
+        texel[k] = vec4(ivec4(pixel, pixel >> 8u, pixel >> 16u, pixel >> 24u) & 255);
+    }
+
+    if (same) {
+        flatColour(ivec4(texel[0]));
+        encoded[id] = pack();
+        return;
+    }
+
+    best.err = FAR;
+    uint rotations = opaque ? 3u : 4u;
+    uint whole = 1u + rotations * 3u;
+    uint count = whole + (opaque ? PARTS1 + PARTS3 : PARTS7);
+    float score[64];
+    uint ranked[4];
+    for (uint i = 0u; i < count; i++) {
+        if (best.err == 0.0) {
+            break;
+        }
+        if (i == whole) {
+            rank(score);
+            for (int r = 0; r < ranked.length(); r++) {
+                ranked[r] = nextPart(score);
+            }
+        }
+        uint mode = 6u;
+        uint part = 0u;
+        uint rotation = 3u;
+        uint swapped = 0u;
+        if (i >= whole) {
+            uint r = i - whole;
+            mode = !opaque ? 7u : r < PARTS1 ? 1u : 3u;
+            part = ranked[mode == 3u ? r - PARTS1 : r];
+        } else if (i > 0u) {
+            uint turn = i - 1u;
+            mode = turn < rotations ? 5u : 4u;
+            rotation = opaque ? turn % rotations : 3u - turn % rotations;
+            swapped = turn >= 2u * rotations ? 1u : 0u;
+        }
+        attempt(mode, part, rotation, swapped);
+    }
+    encoded[id] = pack();
+}

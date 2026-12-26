@@ -101,8 +101,16 @@ final class IrisPbrLoader {
     private static void loadAtlas(AtlasTexture atlas, ResourceManager resources, PBRTextureConsumer consumer) {
         if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
             acceptInert(consumer);
-        } else if (atlas.bands() == SurfaceBake.BANDS && atlas.getPixels() != null) {
-            accept(atlas.getPixels(), atlas.bands(), consumer);
+        } else if (atlas.bands() == SurfaceBake.BANDS) {
+            acceptUploaded(atlas.getId(), atlas.width(), atlas.height(), consumer);
+        }
+    }
+
+    private static void acceptUploaded(int id, int width, int height, PBRTextureConsumer consumer) {
+        try (NativeImage sheet = new NativeImage(width, height, false)) {
+            GlStateManager._bindTexture(id);
+            sheet.downloadTexture(0, false);
+            accept(sheet, SurfaceBake.BANDS, consumer);
         }
     }
 
@@ -111,11 +119,7 @@ final class IrisPbrLoader {
         if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
             acceptInert(consumer);
         } else if (atlas.bands() == SurfaceBake.BANDS) {
-            try (NativeImage sheet = new NativeImage(atlas.width(), atlas.height(), false)) {
-                GlStateManager._bindTexture(atlas.getId());
-                sheet.downloadTexture(0, false);
-                accept(sheet, atlas.bands(), consumer);
-            }
+            acceptUploaded(atlas.getId(), atlas.width(), atlas.height(), consumer);
         }
     }
 }

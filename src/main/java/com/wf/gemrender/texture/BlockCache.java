@@ -21,6 +21,11 @@ public final class BlockCache {
 
     static final String SUFFIX = ".bc7";
 
+    /** {@link SheetSources} key -> sizes + block key. */
+    static final String INDEX = ".src";
+
+    private static final long INDEX_MAX_MILLIS = 30L * 24 * 3600 * 1000;
+
     static final String PARTIAL = ".partial";
 
     private static final long PARTIAL_MAX_MILLIS = 600_000L;
@@ -31,7 +36,7 @@ public final class BlockCache {
 
     private static final long MEGABYTE = 1024L * 1024L;
 
-    private static final long DEFAULT_MAX_MEGABYTES = 2048L;
+    private static final long DEFAULT_MAX_MEGABYTES = 4096L;
 
     private static final int QUARTERS = 4;
 
@@ -217,6 +222,62 @@ public final class BlockCache {
         }
     }
 
+    /** What painting {@code widths x heights} from known files gave. */
+    record Painted(int[] widths, int[] heights, String blocks) {
+    }
+
+    @Nullable
+    Painted find(String sources) {
+        if (root == null) {
+            return null;
+        }
+        Path file = root.resolve(sources + INDEX);
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+            if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+                return null;
+            }
+            int[] widths = new int[in.readUnsignedShort()];
+            int[] heights = new int[widths.length];
+            for (int i = 0; i < widths.length; i++) {
+                widths[i] = in.readInt();
+                heights[i] = in.readInt();
+            }
+            Painted painted = new Painted(widths, heights, in.readUTF());
+            touch(file);
+            return painted;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    void remember(String sources, Painted painted) {
+        if (root == null) {
+            return;
+        }
+        Path partial = null;
+        try {
+            Files.createDirectories(root);
+            partial = Files.createTempFile(root, "index", PARTIAL);
+            try (DataOutputStream out = new DataOutputStream(
+                    new BufferedOutputStream(Files.newOutputStream(partial)))) {
+                out.writeInt(MAGIC);
+                out.writeInt(VERSION);
+                out.writeShort(painted.widths.length);
+                for (int i = 0; i < painted.widths.length; i++) {
+                    out.writeInt(painted.widths[i]);
+                    out.writeInt(painted.heights[i]);
+                }
+                out.writeUTF(painted.blocks);
+            }
+            move(partial, root.resolve(sources + INDEX));
+        } catch (IOException e) {
+            GemRender.LOGGER.debug("Could not index a sheet in {}", root, e);
+            if (partial != null) {
+                discard(partial);
+            }
+        }
+    }
+
     private void evict() throws IOException {
         List<Path> entries = new ArrayList<>();
         long total = 0;
@@ -225,6 +286,9 @@ public final class BlockCache {
             for (Path entry : listing.toList()) {
                 String name = entry.getFileName().toString();
                 if (name.endsWith(PARTIAL) && System.currentTimeMillis() - lastUsed(entry).toMillis() > PARTIAL_MAX_MILLIS) {
+                    discard(entry);
+                }
+                if (name.endsWith(INDEX) && System.currentTimeMillis() - lastUsed(entry).toMillis() > INDEX_MAX_MILLIS) {
                     discard(entry);
                 }
                 if (!name.endsWith(SUFFIX)) {

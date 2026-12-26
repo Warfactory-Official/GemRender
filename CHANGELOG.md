@@ -6,7 +6,17 @@
 - Direct level draws take vanilla's fog, glint fades with it. 26.1: none yet.
 - `DirectStaging.ready(model)`: a model's first direct draw decodes its textures and encodes its meshes off the render
   thread and uploads them 2 ms per frame. Item slots that ask first no longer stall a creative tab.
-- At most half the model loader pool runs while a level is open.
+- Resource reload loads only models something asked for (was: every declared handle). First `get()` or `prefetch()`
+  loads the rest.
+- `ModelCache.Handle.prefetch()`: passive lane, behind everything being drawn; a `get()` moves it to the front.
+- Sheet compression runs on the passive lane.
+- Sheets compress on the GPU (GL 4.3 compute, ~2 ms of it per frame in a level). CPU encoder: older GL, a failed shader
+  build, or a driver whose blocks do not decode to the picture.
+- Atlas painting copies rows and paints a sheet's cells in parallel.
+- Loader threads follow frame times while a level is open: from half the pool, down to 1 or up to all.
+- Sheets being painted share an off-heap limit: `gemrender.loadPixelsMb` in `wf-hardware.properties`.
+- Cached sheet found by its source files, without decoding them.
+- Uncompressed sheets keep no copy in main memory.
 - Painted sheets: BC7 (was RGBA8), and no surface band where every material is metallic 0, roughness 1 without normal
   map or emission. Three 1024 px variants: 36 -> 6 MB.
 - Sheet limit 8192 px per side for compressed sheets (4096 with a normal or metallic-roughness map).
@@ -18,7 +28,7 @@
 - A paint mask that cannot be used is an ERROR naming the model.
 - Texture-slot meshes ignore the instance's paint on the direct path.
 - LabPBR maps for compressed sheets under Iris; 1x1 for sheets without a surface band.
-- Block cache cap 512 MB -> 2 GB.
+- Block cache cap 512 MB -> 4 GB.
 - Sheet missing from the block cache: model draws at once with an uncompressed preview (longer side ~2048 px), full
   sheet swapped in when encoded. Was invisible until then: up to minutes on a first launch.
 - Gaps between atlas cells are zeroed: uninitialised memory there could change the block cache key.

@@ -1,5 +1,7 @@
 package com.wf.gemrender.texture;
 
+import com.wf.gemrender.asset.LoadPace;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.Semaphore;
@@ -131,8 +133,8 @@ public final class BlockCompressor {
                 .structSize(ktxBasisParams.SIZEOF)
                 .uastc(true)
                 .uastcFlags(Libktx.PACK_UASTC_LEVEL_DEFAULT)
-                .threadCount(Math.max(1, Runtime.getRuntime()
-                        .availableProcessors() / 2));
+                .threadCount(LoadPace.HERE.threads(Math.max(1, Runtime.getRuntime()
+                        .availableProcessors() / 2)));
 
         int compressed = Libktx.compressBasisEx(texture, params);
         if (compressed != Libktx.SUCCESS) {

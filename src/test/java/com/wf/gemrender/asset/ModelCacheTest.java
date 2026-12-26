@@ -217,19 +217,23 @@ class ModelCacheTest {
 	}
 
 	@Test
-	@DisplayName("a reload loads everything wanted, including handles nothing has asked for yet")
-	void reloadLoadsEverythingDeclared() {
+	@DisplayName("a reload loads what was asked for, and leaves a handle nothing asked for alone")
+	void reloadLoadsOnlyWhatWasAskedFor() {
 		Recorder recorder = new Recorder();
 		ModelCache<String> cache = recorder.cache();
 
-		cache.handle(id("a"));
-		cache.handle(id("b"));
-		assertThat(recorder.loads).hasValue(0);
+		cache.handle(id("declared"));
+		cache.get(id("drawn"));
+		cache.handle(id("fetched"))
+				.prefetch();
+		assertThat(recorder.loads).hasValue(2);
 
 		cache.reload();
 
-		assertThat(recorder.loads).hasValue(2);
-		assertThat(cache.loadedCount()).isEqualTo(2);
+		assertThat(recorder.loads).hasValue(4);
+		assertThat(cache.handle(id("declared"))
+				.isLoaded()).isFalse();
+		assertThat(cache.get(id("declared"))).isNotNull();
 	}
 
 	@Test
@@ -401,15 +405,15 @@ class ModelCacheTest {
 		Recorder recorder = new Recorder();
 		ModelCache<String> cache = recorder.threadedCache();
 
-		cache.handle(id("a"));
-		cache.handle(id("b"));
-		cache.handle(id("c"));
+		cache.getBlocking(id("a"));
+		cache.getBlocking(id("b"));
+		cache.getBlocking(id("c"));
 
 		assertThat(cache.reload()
 				.join()).isEqualTo(1);
 
 		assertThat(cache.loadedCount()).isEqualTo(3);
 		assertThat(cache.loadingCount()).isZero();
-		assertThat(recorder.loads).hasValue(3);
+		assertThat(recorder.loads).hasValue(6);
 	}
 }

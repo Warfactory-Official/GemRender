@@ -6,6 +6,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
+
 public final class SurfaceBake implements AutoCloseable {
     /** Base, surface, emissive + coverage. */
     public static final int BANDS = 3;
@@ -43,18 +45,11 @@ public final class SurfaceBake implements AutoCloseable {
         NativeImage solid = read(ModelTextures.sibling(maps.paint(), MaterialMaps.SOLID_SUFFIX));
 
         try {
-            int width = size(base, normal, orm, occlusion, emissive, true);
-            int height = size(base, normal, orm, occlusion, emissive, false);
-
-            NativeImage[] out = new NativeImage[bands];
-            out[0] = bakeBase(maps, base, occlusion, width, height);
-            if (bands == BANDS) {
-                out[1] = bakeSurface(maps, normal, orm, width, height);
+            SurfaceBake bake = bake(maps, bands, base, normal, orm, occlusion, emissive, paint, solid);
+            if (bake.bands[0] == base) {
+                base = null;
             }
-            if (bands > 1) {
-                out[bands - 1] = bakeEmissive(maps, emissive, paint, solid, width, height);
-            }
-            return new SurfaceBake(out, width, height);
+            return bake;
         } finally {
             close(base);
             close(normal);
@@ -66,58 +61,76 @@ public final class SurfaceBake implements AutoCloseable {
         }
     }
 
+    /** Takes {@code base} as its first band when nothing changes it; every other image stays the caller's. */
+    static SurfaceBake bake(MaterialMaps maps, int bands, @Nullable NativeImage base, @Nullable NativeImage normal,
+                            @Nullable NativeImage orm, @Nullable NativeImage occlusion,
+                            @Nullable NativeImage emissive, @Nullable NativeImage paint,
+                            @Nullable NativeImage solid) {
+        int width = size(base, normal, orm, occlusion, emissive, true);
+        int height = size(base, normal, orm, occlusion, emissive, false);
+
+        NativeImage[] out = new NativeImage[bands];
+        out[0] = base != null && maps.baseColorUnmodified() ? base : bakeBase(maps, base, occlusion, width, height);
+        if (bands == BANDS) {
+            out[1] = bakeSurface(maps, normal, orm, width, height);
+        }
+        if (bands > 1) {
+            out[bands - 1] = bakeEmissive(maps, emissive, paint, solid, width, height);
+        }
+        return new SurfaceBake(out, width, height);
+    }
+
     private static NativeImage bakeBase(MaterialMaps maps, @Nullable NativeImage base,
                                         @Nullable NativeImage occlusion, int width, int height) {
-        NativeImage out = new NativeImage(width, height, false);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int pixel = base == null ? 0xFFFFFFFF : sample(base, x, y, width, height);
-
-                float shade = 1.0f;
-                if (occlusion != null) {
-                    float sampled = red(sample(occlusion, x, y, width, height)) / 255.0f;
-                    shade = 1.0f + maps.occlusionStrength() * (sampled - 1.0f);
+        Source bases = new Source(base, width, height, 0xFFFFFFFF);
+        Source shades = new Source(occlusion, width, height, 0xFFFFFFFF);
+        int[] a = scaled(maps.baseColorA());
+        int[] r = scaled(maps.baseColorR());
+        int[] g = scaled(maps.baseColorG());
+        int[] b = scaled(maps.baseColorB());
+        return rows(width, height, (y, row) -> {
+            int[] from = bases.row(y);
+            if (occlusion == null) {
+                for (int x = 0; x < width; x++) {
+                    int pixel = from[x];
+                    row[x] = pack(r[red(pixel)], g[green(pixel)], b[blue(pixel)], a[alpha(pixel)]);
                 }
-
-                Pixels.set(out, x, y, pack(
+                return;
+            }
+            int[] shaded = shades.row(y);
+            for (int x = 0; x < width; x++) {
+                int pixel = from[x];
+                float sampled = red(shaded[x]) / 255.0f;
+                float shade = 1.0f + maps.occlusionStrength() * (sampled - 1.0f);
+                row[x] = pack(
                         scale(red(pixel), maps.baseColorR() * shade),
                         scale(green(pixel), maps.baseColorG() * shade),
                         scale(blue(pixel), maps.baseColorB() * shade),
-                        scale(alpha(pixel), maps.baseColorA())));
+                        a[alpha(pixel)]);
             }
-        }
-        return out;
+        });
     }
 
     private static NativeImage bakeSurface(MaterialMaps maps, @Nullable NativeImage normal,
                                            @Nullable NativeImage orm, int width, int height) {
-        NativeImage out = new NativeImage(width, height, false);
         // Unmapped material on a painted sheet: glTF's default metallic 1 would turn it to metal.
-        float roughnessFactor = maps.pbr() ? maps.roughnessFactor() : 1.0f;
-        float metallicFactor = maps.pbr() ? maps.metallicFactor() : 0.0f;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int nx = FLAT_NORMAL;
-                int ny = FLAT_NORMAL;
-                if (normal != null) {
-                    int pixel = sample(normal, x, y, width, height);
-                    nx = scaleAbout(red(pixel), maps.normalScale());
-                    ny = scaleAbout(green(pixel), maps.normalScale());
-                }
-
-                int roughness = 255;
-                int metallic = 255;
-                if (orm != null) {
-                    int pixel = sample(orm, x, y, width, height);
-                    roughness = green(pixel);
-                    metallic = blue(pixel);
-                }
-
-                Pixels.set(out, x, y, pack(nx, ny, scale(roughness, roughnessFactor),
-                        scale(metallic, metallicFactor)));
-            }
+        int[] roughness = scaled(maps.pbr() ? maps.roughnessFactor() : 1.0f);
+        int[] metallic = scaled(maps.pbr() ? maps.metallicFactor() : 0.0f);
+        int[] slope = new int[256];
+        for (int i = 0; i < 256; i++) {
+            slope[i] = scaleAbout(i, maps.normalScale());
         }
-        return out;
+        Source normals = new Source(normal, width, height, 0);
+        Source orms = new Source(orm, width, height, 0xFFFFFFFF);
+        return rows(width, height, (y, row) -> {
+            int[] normalRow = normals.row(y);
+            int[] ormRow = orms.row(y);
+            for (int x = 0; x < width; x++) {
+                int nx = normal == null ? FLAT_NORMAL : slope[red(normalRow[x])];
+                int ny = normal == null ? FLAT_NORMAL : slope[green(normalRow[x])];
+                row[x] = pack(nx, ny, roughness[green(ormRow[x])], metallic[blue(ormRow[x])]);
+            }
+        });
     }
 
     /**
@@ -127,17 +140,88 @@ public final class SurfaceBake implements AutoCloseable {
     private static NativeImage bakeEmissive(MaterialMaps maps, @Nullable NativeImage emissive,
                                             @Nullable NativeImage paint, @Nullable NativeImage solid,
                                             int width, int height) {
-        NativeImage out = new NativeImage(width, height, false);
-        for (int y = 0; y < height; y++) {
+        int[] r = scaled(maps.emissiveR());
+        int[] g = scaled(maps.emissiveG());
+        int[] b = scaled(maps.emissiveB());
+        int[] pattern = new int[256];
+        int[] flat = new int[256];
+        for (int i = 0; i < 256; i++) {
+            pattern[i] = coverage(i, false);
+            flat[i] = coverage(i, true);
+        }
+        Source glows = new Source(emissive, width, height, 0xFFFFFFFF);
+        Source paints = new Source(paint, width, height, 0);
+        Source solids = new Source(solid, width, height, 0);
+        return rows(width, height, (y, row) -> {
+            int[] glow = glows.row(y);
+            int[] mask = paints.row(y);
+            int[] mean = solids.row(y);
             for (int x = 0; x < width; x++) {
-                int pixel = emissive == null ? 0xFFFFFFFF : sample(emissive, x, y, width, height);
-                Pixels.set(out, x, y, pack(
-                        scale(red(pixel), maps.emissiveR()),
-                        scale(green(pixel), maps.emissiveG()),
-                        scale(blue(pixel), maps.emissiveB()),
-                        paint == null ? 0 : coverage(alpha(sample(paint, x, y, width, height)),
-                                solid != null && red(sample(solid, x, y, width, height)) >= 128)));
+                int pixel = glow[x];
+                int[] covered = red(mean[x]) >= 128 ? flat : pattern;
+                row[x] = pack(r[red(pixel)], g[green(pixel)], b[blue(pixel)], covered[alpha(mask[x])]);
             }
+        });
+    }
+
+    private interface RowBake {
+        void fill(int y, int[] row);
+    }
+
+    private static NativeImage rows(int width, int height, RowBake bake) {
+        NativeImage out = new NativeImage(width, height, false);
+        Rows to = new Rows(out);
+        int[] row = new int[width];
+        for (int y = 0; y < height; y++) {
+            bake.fill(y, row);
+            to.write(0, y, row, 0, width);
+        }
+        return out;
+    }
+
+    /** Rows of an image nearest-sampled to {@code width x height}; none => one constant. One thread. */
+    private static final class Source {
+        @Nullable
+        private final Rows rows;
+        private final int fromWidth;
+        private final int fromHeight;
+        private final int height;
+        private final int[] read;
+        private final int[] row;
+        private int held = -1;
+
+        Source(@Nullable NativeImage image, int width, int height, int constant) {
+            this.rows = image == null ? null : new Rows(image);
+            this.fromWidth = image == null ? width : image.getWidth();
+            this.fromHeight = image == null ? height : image.getHeight();
+            this.height = height;
+            this.row = new int[width];
+            this.read = fromWidth == width ? row : new int[fromWidth];
+            if (image == null) {
+                Arrays.fill(row, constant);
+            }
+        }
+
+        int[] row(int y) {
+            int from = fromHeight == height ? y : Math.min(fromHeight - 1, y * fromHeight / height);
+            if (rows == null || from == held) {
+                return row;
+            }
+            held = from;
+            rows.read(0, from, read, 0, fromWidth);
+            if (read != row) {
+                for (int x = 0; x < row.length; x++) {
+                    row[x] = read[Math.min(fromWidth - 1, x * fromWidth / row.length)];
+                }
+            }
+            return row;
+        }
+    }
+
+    private static int[] scaled(float factor) {
+        int[] out = new int[256];
+        for (int i = 0; i < 256; i++) {
+            out[i] = scale(i, factor);
         }
         return out;
     }
@@ -165,15 +249,6 @@ public final class SurfaceBake implements AutoCloseable {
             return 0;
         }
         return solid ? Math.round(alpha * 120 / 255.0f) : 136 + Math.round(alpha * 119 / 255.0f);
-    }
-
-    private static int sample(NativeImage from, int x, int y, int width, int height) {
-        if (from.getWidth() == width && from.getHeight() == height) {
-            return Pixels.get(from, x, y);
-        }
-        int sx = Math.min(from.getWidth() - 1, x * from.getWidth() / width);
-        int sy = Math.min(from.getHeight() - 1, y * from.getHeight() / height);
-        return Pixels.get(from, sx, sy);
     }
 
     private static int size(@Nullable NativeImage base, @Nullable NativeImage normal,

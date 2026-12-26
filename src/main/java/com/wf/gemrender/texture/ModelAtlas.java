@@ -3,6 +3,7 @@ package com.wf.gemrender.texture;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
+import com.wf.gemrender.asset.ModelCache;
 import com.wf.gemrender.mixin.texture.NativeImageAccessor;
 import com.wf.gemrender.render.RenderThread;
 import java.io.File;
@@ -15,11 +16,11 @@ import org.lwjgl.system.MemoryUtil;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executors;
 
 public final class ModelAtlas {
     public static final int PADDING = 2;
@@ -42,12 +43,7 @@ public final class ModelAtlas {
     /** Longer side of the uncompressed stand-in drawn until a sheet missing from the block cache is encoded. */
     private static final int PREVIEW_SIZE = 2048;
 
-    private static final SheetUpgrades UPGRADES = new SheetUpgrades(
-            Executors.newSingleThreadExecutor(work -> {
-                Thread thread = new Thread(work, "GemRender sheet encoder");
-                thread.setDaemon(true);
-                return thread;
-            }), RenderThread::later);
+    private static final SheetUpgrades UPGRADES = new SheetUpgrades(ModelCache.background(), RenderThread::later);
 
     private static boolean warnedAboutPixels;
 
@@ -92,27 +88,34 @@ public final class ModelAtlas {
             return null;
         }
 
-        List<SurfaceBake> bakes = new ArrayList<>(materials.size());
+        boolean alignable = COMPRESS && !surfaceMapped;
+        SheetSources sources = SheetSources.of(materials, variants, bands, deviceSize());
+        String key = alignable && !DUMP ? sources.key : null;
+        ModelAtlas cached = key == null ? null : cached(atlasId, materials, wanted, bands, key);
+        if (cached != null) {
+            return cached;
+        }
+
+        long painting = sources.paintingBytes();
+        SurfaceBake[] bakes = new SurfaceBake[materials.size()];
         NativeImage sheet = null;
+        PixelBudget.Lease lease = PixelBudget.HERE.take(painting);
         try {
-            for (MaterialMaps material : materials) {
-                SurfaceBake bake = SurfaceBake.of(material.swapped(variants.get(0)), bands);
-                if (bake == null) {
-                    return refuse(atlasId, materials, "could not read " + material.baseColor());
+            int sheetBands = bands;
+            Spread.over(bakes.length, i -> bakes[i] = SurfaceBake.of(materials.get(i)
+                    .swapped(variants.get(0)), sheetBands));
+
+            int[] widths = new int[bakes.length];
+            int[] heights = new int[bakes.length];
+            for (int i = 0; i < bakes.length; i++) {
+                if (bakes[i] == null) {
+                    return refuse(atlasId, materials, "could not read " + materials.get(i)
+                            .baseColor());
                 }
-                bakes.add(bake);
+                widths[i] = bakes[i].width();
+                heights[i] = bakes[i].height();
             }
 
-            int[] widths = new int[bakes.size()];
-            int[] heights = new int[bakes.size()];
-            for (int i = 0; i < bakes.size(); i++) {
-                widths[i] = bakes.get(i)
-                        .width();
-                heights[i] = bakes.get(i)
-                        .height();
-            }
-
-            boolean alignable = COMPRESS && !surfaceMapped;
             SheetPlan plan = SheetPlan.fit(widths, heights, wanted, bands, alignable, wanted > 1 || painted(materials),
                     ModelAtlas::deviceSize);
             if (plan == null) {
@@ -132,18 +135,8 @@ public final class ModelAtlas {
             int width = plan.width();
             int height = plan.height();
 
-            Map<MaterialMaps, SpriteUv> uvs = new LinkedHashMap<>();
-            for (int i = 0; i < bakes.size(); i++) {
-                uvs.put(materials.get(i), grid.onSheet(layout.uv(i)));
-            }
-
-            List<VariantUv> offsets = new ArrayList<>(wanted);
-            for (int variant = 0; variant < wanted; variant++) {
-                offsets.add(grid.offset(variant));
-            }
-
             Recipe recipe = new Recipe(atlasId, List.copyOf(materials), List.copyOf(variants), widths, heights,
-                    layout, grid);
+                    layout, grid, key, painting);
             sheet = recipe.paint(bakes);
 
             dump(atlasId, sheet);
@@ -162,15 +155,57 @@ public final class ModelAtlas {
             }
             sheet = null;
 
-            return new ModelAtlas(atlasId, uvs, width, height, bands, offsets);
+            return placed(atlasId, materials, wanted, plan);
         } finally {
+            lease.close();
             for (SurfaceBake bake : bakes) {
-                bake.close();
+                if (bake != null) {
+                    bake.close();
+                }
             }
             if (sheet != null) {
                 sheet.close();
             }
         }
+    }
+
+    private static ModelAtlas placed(ResourceLocation atlasId, List<MaterialMaps> materials, int wanted,
+                                     SheetPlan plan) {
+        VariantGrid grid = plan.grid();
+        Map<MaterialMaps, SpriteUv> uvs = new LinkedHashMap<>();
+        for (int i = 0; i < materials.size(); i++) {
+            uvs.put(materials.get(i), grid.onSheet(plan.layout()
+                    .uv(i)));
+        }
+        List<VariantUv> offsets = new ArrayList<>(wanted);
+        for (int variant = 0; variant < wanted; variant++) {
+            offsets.add(grid.offset(variant));
+        }
+        return new ModelAtlas(atlasId, uvs, plan.width(), plan.height(), grid.bands(), offsets);
+    }
+
+    /** From the block cache by its source files, no pixel decoded; null => paint it. */
+    @Nullable
+    private static ModelAtlas cached(ResourceLocation atlasId, List<MaterialMaps> materials, int wanted, int bands,
+                                     String key) {
+        long start = System.nanoTime();
+        BlockCache.Painted painted = BlockCache.instance()
+                .find(key);
+        if (painted == null || painted.widths().length != materials.size()) {
+            return null;
+        }
+        SheetPlan plan = SheetPlan.fit(painted.widths(), painted.heights(), wanted, bands, true,
+                wanted > 1 || painted(materials), ModelAtlas::deviceSize);
+        BlockCompressor.Blocks blocks = plan == null ? null : BlockCache.instance()
+                .read(painted.blocks());
+        if (blocks == null || blocks.width() != plan.width() || blocks.height() != plan.height()) {
+            return null;
+        }
+        UPGRADES.cancel(atlasId);
+        CompressedTexture texture = new CompressedTexture(blocks, bands);
+        RenderThread.later(() -> register(atlasId, texture));
+        logCompressed(atlasId, blocks, bands, "found by its files", start);
+        return placed(atlasId, materials, wanted, plan);
     }
 
     @Nullable
@@ -214,8 +249,13 @@ public final class ModelAtlas {
         int bands = recipe.grid.bands();
 
         long start = System.nanoTime();
+        String key = BlockCache.key(width, height, pixels(sheet, width, height));
+        if (recipe.sources != null) {
+            BlockCache.instance()
+                    .remember(recipe.sources, new BlockCache.Painted(recipe.widths, recipe.heights, key));
+        }
         BlockCompressor.Blocks blocks = BlockCache.instance()
-                .read(BlockCache.key(width, height, pixels(sheet, width, height)));
+                .read(key);
         if (blocks != null) {
             CompressedTexture texture = new CompressedTexture(blocks, bands);
             RenderThread.later(() -> register(atlasId, texture));
@@ -241,8 +281,10 @@ public final class ModelAtlas {
     private static SheetUpgrades.Swap full(Recipe recipe) {
         ResourceLocation atlasId = recipe.atlasId;
         int bands = recipe.grid.bands();
-        NativeImage sheet = recipe.paint(null);
+        PixelBudget.Lease lease = PixelBudget.HERE.take(recipe.painting);
+        NativeImage sheet = null;
         try {
+            sheet = recipe.paint(null);
             int width = sheet.getWidth();
             int height = sheet.getHeight();
             BlockCompressor.Blocks blocks;
@@ -273,6 +315,7 @@ public final class ModelAtlas {
                 }
             };
         } finally {
+            lease.close();
             if (sheet != null) {
                 sheet.close();
             }
@@ -292,7 +335,10 @@ public final class ModelAtlas {
         BlockCompressor.Blocks blocks = cache.read(key);
         boolean cached = blocks != null;
         if (!cached) {
-            blocks = BlockCompressor.toBc7(width, height, pixels);
+            blocks = BlockCompute.HERE.encode(width, height, pixels);
+            if (blocks == null) {
+                blocks = BlockCompressor.toBc7(width, height, pixels);
+            }
             cache.write(key, blocks);
         }
         logCompressed(atlasId, blocks, bands, cached ? "read from the block cache" : "encoded", start);
@@ -398,12 +444,16 @@ public final class ModelAtlas {
 
     private static void blit(NativeImage from, NativeImage sheet, AtlasLayout.Sprite sprite,
                              AtlasLayout.Sprite cell, int xOffset, int yOffset) {
+        Rows source = new Rows(from);
+        Rows target = new Rows(sheet);
+        int[] row = new int[cell.width()];
+        int left = sprite.x() - cell.x();
+        int right = left + sprite.width();
         for (int y = cell.y(); y < cell.y() + cell.height(); y++) {
-            for (int x = cell.x(); x < cell.x() + cell.width(); x++) {
-                int sx = Mth.clamp(x - sprite.x(), 0, sprite.width() - 1);
-                int sy = Mth.clamp(y - sprite.y(), 0, sprite.height() - 1);
-                Pixels.set(sheet, xOffset + x, yOffset + y, Pixels.get(from, sx, sy));
-            }
+            source.read(0, Mth.clamp(y - sprite.y(), 0, sprite.height() - 1), row, left, sprite.width());
+            Arrays.fill(row, 0, left, row[left]);
+            Arrays.fill(row, right, row.length, row[right - 1]);
+            target.write(xOffset + cell.x(), yOffset + y, row, 0, row.length);
         }
     }
 
@@ -454,28 +504,24 @@ public final class ModelAtlas {
 
     private record Recipe(ResourceLocation atlasId, List<MaterialMaps> materials,
                           List<Map<ResourceLocation, ResourceLocation>> variants, int[] widths, int[] heights,
-                          AtlasLayout layout, VariantGrid grid) {
+                          AtlasLayout layout, VariantGrid grid, @Nullable String sources, long painting) {
         /** {@code first}: variant 0 already baked, else null. Stays the caller's to close. */
-        NativeImage paint(@Nullable List<SurfaceBake> first) {
+        NativeImage paint(@Nullable SurfaceBake[] first) {
             // Zeroed: the gaps between cells are part of the block cache key.
             NativeImage sheet = new NativeImage(grid.sheetWidth(layout.width()), grid.sheetHeight(layout.height()),
                     true);
             try {
-                for (int variant = 0; variant < variants.size(); variant++) {
+                Spread.over(variants.size() * materials.size(), part -> {
+                    int variant = part / materials.size();
+                    int index = part % materials.size();
                     if (variant == 0 && first != null) {
-                        blit(first, sheet, variant);
-                        continue;
+                        blit(first[index], sheet, variant, index);
+                        return;
                     }
-                    List<SurfaceBake> bakes = new ArrayList<>(materials.size());
-                    try {
-                        for (MaterialMaps material : materials) {
-                            bakes.add(bake(material, variant, bakes.size()));
-                        }
-                        blit(bakes, sheet, variant);
-                    } finally {
-                        bakes.forEach(SurfaceBake::close);
+                    try (SurfaceBake bake = bake(materials.get(index), variant, index)) {
+                        blit(bake, sheet, variant, index);
                     }
-                }
+                });
                 return sheet;
             } catch (RuntimeException | Error e) {
                 sheet.close();
@@ -500,20 +546,17 @@ public final class ModelAtlas {
             return bake;
         }
 
-        private void blit(List<SurfaceBake> bakes, NativeImage sheet, int variant) {
-            for (int i = 0; i < bakes.size(); i++) {
-                AtlasLayout.Sprite sprite = layout.sprite(i);
-                SurfaceBake bake = bakes.get(i);
-                SurfaceBake stored = bake.width() == sprite.width() && bake.height() == sprite.height() ? bake
-                        : bake.shrunk(sprite.width(), sprite.height());
-                try {
-                    for (int band = 0; band < grid.bands(); band++) {
-                        ModelAtlas.blit(stored.band(band), sheet, layout, i, grid, variant, band);
-                    }
-                } finally {
-                    if (stored != bake) {
-                        stored.close();
-                    }
+        private void blit(SurfaceBake bake, NativeImage sheet, int variant, int index) {
+            AtlasLayout.Sprite sprite = layout.sprite(index);
+            SurfaceBake stored = bake.width() == sprite.width() && bake.height() == sprite.height() ? bake
+                    : bake.shrunk(sprite.width(), sprite.height());
+            try {
+                for (int band = 0; band < grid.bands(); band++) {
+                    ModelAtlas.blit(stored.band(band), sheet, layout, index, grid, variant, band);
+                }
+            } finally {
+                if (stored != bake) {
+                    stored.close();
                 }
             }
         }

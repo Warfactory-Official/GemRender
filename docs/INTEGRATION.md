@@ -72,18 +72,19 @@ src/main/resources/assets/mymod/models/drill/drill.glb
 
 ### Declaring the handle
 
-`GemRenderModels.handle(id)` is cheap, idempotent and lazy. It does not load anything. What it does
-is mark the asset as *wanted*, which is what gets it re-imported after every resource reload. Hold it
-in a `static final` so that a reload brings your model back without waiting for something to ask for
-it again.
+`GemRenderModels.handle(id)` is cheap, idempotent and lazy. It loads nothing, now or at a resource
+reload: the first `get()` or `prefetch()` does. A reload brings back every model something had asked for,
+those drawn in the last 600 frames first.
+
+- `get()`: urgent. Ahead of every prefetch.
+- `prefetch()`: loads when nothing on screen is waiting. For a model likely to be drawn soon (item in the
+  inventory, vehicle being built). A `get()` meanwhile moves it to the front.
 
 ```java
 public final class MyModels {
     public static final ResourceLocation DRILL =
             ResourceLocation.fromNamespaceAndPath("mymod", "models/drill/drill.glb");
 
-    // Declaring the handle is the registration. Held in a static final so a resource
-    // reload re-imports it, rather than waiting for something to ask for it again.
     public static final ModelCache.Handle<GemRenderGltfModel> DRILL_MODEL =
             GemRenderModels.handle(DRILL);
 
@@ -248,14 +249,16 @@ An import that throws does not propagate: you get `null`, the failure is cached 
 not re-parsed every frame, and the reason is logged once. A reload retries everything that failed,
 because that is the moment the answer can have changed.
 
-**Imports run on a small pool of loader threads, and nothing on them touches the GPU.** Parsing,
+**Imports run on a pool of loader threads, and nothing on them touches the GPU.** The pool gives threads
+back when frames get slower than they were before loading. Two limits in `config/wf-hardware.properties`:
+`gemrender.modelLoaders` (threads), `gemrender.loadPixelsMb` (off-heap pixels of sheets being painted). Parsing,
 material baking, atlas stitching and mesh building are arithmetic; the texture registrations route
 themselves through `RenderSystem.recordRenderCall`, and the vertex upload happens on the render
 thread on the model's first draw. A `Builder` passed to `GemRenderModels.built` runs there too, so it
 must build geometry and nothing else — no GL, no render state, no `Minecraft` field that is only safe
 on the render thread.
 
-A reload re-imports everything wanted in parallel and does not wait: the reload finishes, and the
+A reload re-imports what had been asked for in parallel and does not wait: the reload finishes, and the
 models arrive over the next few frames. Nothing needs handling for that beyond the `null` above.
 
 ### The block cache
@@ -266,7 +269,7 @@ under the instance directory and the encode only ever happens on the launch that
 sheet. The same atlas costs **16 ms** on every launch after that.
 
 Entries are named by a hash of the pixels, so nothing has to be invalidated: a pack that changes a
-texture stitches a different sheet and asks a different question. The directory is capped at 2 GB
+texture stitches a different sheet and asks a different question. The directory is capped at 4 GB
 and evicts least-recently-used; `-Dgemrender.blockcache=<MB>` changes the cap, and `0` switches
 this cache and the SVG bakes off. Several games may share one directory. Deleting the directory is always safe.
 
@@ -721,7 +724,7 @@ Bedrock `.geo.json` only; `GemRenderModels.partsHandle` on a `.glb` throws.
 
 ### Registering
 
-Same rule as section 1 – declare it in a `static final` so a reload re-imports it.
+Same rules as section 1.
 `GemRenderModels.parts(id)` resolves through the same cache, with the same contract: `null` until it
 has loaded. A visual built from a `null` model holds no parts and is not rebuilt when the model
 arrives, so gate the visual on the model rather than building one around a `null`.

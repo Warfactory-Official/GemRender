@@ -4,6 +4,7 @@ import com.wf.gemrender.GemRender;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,12 +28,7 @@ public final class ComputeProgram {
      */
     @Nullable
     public static ComputeProgram build(String resource, int minBinding, String what) {
-        if (!GL.getCapabilities().OpenGL43) {
-            return null;
-        }
-        int bindings = glGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
-        if (bindings <= minBinding) {
-            GemRender.LOGGER.warn("{}: {} SSBO bindings, needs {}", what, bindings, minBinding + 1);
+        if (!supported(minBinding, what)) {
             return null;
         }
         try {
@@ -40,6 +36,52 @@ public final class ComputeProgram {
         } catch (RuntimeException e) {
             GemRender.LOGGER.warn("{}: compute unavailable ({})", what, e.toString());
             return null;
+        }
+    }
+
+    /** {@link #build} without waiting for the driver's compiler; {@link Pending#ready} each frame. Render thread. */
+    @Nullable
+    public static Pending begin(String resource, int minBinding, String what) {
+        if (!supported(minBinding, what)) {
+            return null;
+        }
+        int shader = glCreateShader(GL_COMPUTE_SHADER);
+        glShaderSource(shader, source(resource));
+        glCompileShader(shader);
+        int linking = glCreateProgram();
+        glAttachShader(linking, shader);
+        glLinkProgram(linking);
+        return new Pending(shader, linking, what);
+    }
+
+    public static final class Pending {
+        private final int shader;
+        private final int linking;
+        private final String what;
+        private final boolean observable = GL.getCapabilities().GL_KHR_parallel_shader_compile
+                || GL.getCapabilities().GL_ARB_parallel_shader_compile;
+
+        private Pending(int shader, int linking, String what) {
+            this.shader = shader;
+            this.linking = linking;
+            this.what = what;
+        }
+
+        public boolean ready() {
+            return !observable || glGetProgrami(linking, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) != 0;
+        }
+
+        /** Null => the build failed (warned). Waits unless {@link #ready}. */
+        @Nullable
+        public ComputeProgram finish() {
+            String log = glGetShaderInfoLog(shader);
+            glDeleteShader(shader);
+            if (glGetProgrami(linking, GL_LINK_STATUS) == 0) {
+                GemRender.LOGGER.warn("{}: compute unavailable ({} {})", what, log, glGetProgramInfoLog(linking));
+                glDeleteProgram(linking);
+                return null;
+            }
+            return new ComputeProgram(linking);
         }
     }
 
@@ -63,6 +105,18 @@ public final class ComputeProgram {
             throw new IllegalStateException(name + ": " + log);
         }
         return new ComputeProgram(linked);
+    }
+
+    private static boolean supported(int minBinding, String what) {
+        if (!GL.getCapabilities().OpenGL43) {
+            return false;
+        }
+        int bindings = glGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+        if (bindings <= minBinding) {
+            GemRender.LOGGER.warn("{}: {} SSBO bindings, needs {}", what, bindings, minBinding + 1);
+            return false;
+        }
+        return true;
     }
 
     private static String source(String resource) {

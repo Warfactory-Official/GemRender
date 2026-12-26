@@ -4,6 +4,7 @@ import com.wf.gemrender.Hardware;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.render.RenderThread;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -11,7 +12,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Loads each asset once, off the render thread, and hands out {@link Handle}s that stay valid across
@@ -40,9 +40,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <h2>Reloading</h2>
  *
- * <p>A reload is a generation bump: every handle is disposed, the counter moves, and everything that
- * was wanted is loaded again in parallel. Handles are stable across it, so a mod holds one in a
- * {@code static final} and never learns that the model behind it was replaced.
+ * <p>A reload is a generation bump: every handle is disposed, the counter moves, and what something had
+ * asked for is loaded again: drawn within the last {@link #RECENT_FRAMES} frames first, the rest on the
+ * passive lane. A handle nothing asked for stays unloaded. Handles are stable across it, so a mod holds
+ * one in a {@code static final} and never learns that the model behind it was replaced.
  *
  * <p>{@link #quiesce()} exists for the state a reload has to reset that is not owned by any one cache
  * -- the morph buffer, the glTF buffer cache. Resetting those while an import is still running would
@@ -50,6 +51,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * requests and waits for the imports in flight before it touches them.
  */
 public final class ModelCache<T> {
+    private static final int RECENT_FRAMES = 600;
+    private static volatile int frame;
     private static final CompletableFuture<Void> COMPLETED = CompletableFuture.completedFuture(null);
     private final String name;
     private final Loader<T> loader;
@@ -99,6 +102,18 @@ public final class ModelCache<T> {
         return new ModelCache<>(name, loader, disposer, executor, RenderThread::later);
     }
 
+    /** Loader pool, passive lane, one task at a time. */
+    @ApiStatus.Internal
+    public static Executor background() {
+        return Pool.BACKGROUND;
+    }
+
+    /** Render thread, once per frame. */
+    @ApiStatus.Internal
+    public static void nextFrame() {
+        frame++;
+    }
+
     public Handle<T> handle(ResourceLocation id) {
         return handles.computeIfAbsent(id, key -> new Handle<>(this, key));
     }
@@ -120,7 +135,7 @@ public final class ModelCache<T> {
     }
 
     /**
-     * Disposes every loaded asset, moves the generation on, and re-imports everything wanted.
+     * Disposes every loaded asset, moves the generation on, and re-imports everything asked for.
      *
      * <p>Disposal is synchronous and complete before any import of the new generation starts, because
      * disposal frees GL objects and the caller is the render thread; the imports themselves run on the
@@ -134,7 +149,10 @@ public final class ModelCache<T> {
         int generation;
 
         synchronized (this) {
-            List<ResourceLocation> wanted = new ArrayList<>(handles.keySet());
+            List<Handle<T>> wanted = handles.values()
+                    .stream()
+                    .filter(handle -> handle.asked)
+                    .toList();
 
             for (Handle<T> handle : handles.values()) {
                 if (handle.dispose()) {
@@ -146,8 +164,8 @@ public final class ModelCache<T> {
             resume();
 
             loads = new ArrayList<>(wanted.size());
-            for (ResourceLocation id : wanted) {
-                loads.add(handle(id).request());
+            for (Handle<T> handle : wanted) {
+                loads.add(handle.request(frame - handle.lastAsked <= RECENT_FRAMES));
             }
         }
 
@@ -163,7 +181,7 @@ public final class ModelCache<T> {
     }
 
     /**
-     * Stops accepting load requests and waits for the ones already running.
+     * Stops accepting load requests, drops the queued ones and waits for those already running.
      *
      * <p>The window a reload needs in order to reset state that imports write into. Requests made while
      * quiesced are dropped rather than queued -- the reload about to happen will ask for all of them
@@ -176,6 +194,10 @@ public final class ModelCache<T> {
     public void quiesce() {
         synchronized (idle) {
             quiesced = true;
+        }
+        handles.values()
+                .forEach(Handle::abandon);
+        synchronized (idle) {
             waitForIdle();
         }
     }
@@ -261,7 +283,7 @@ public final class ModelCache<T> {
     }
 
     /**
-     * How many imports are running right now.
+     * How many imports are queued or running.
      */
     public int loadingCount() {
         synchronized (idle) {
@@ -285,39 +307,13 @@ public final class ModelCache<T> {
 
     /**
      * The shared loader pool, created on the first import and never on a launch that has none.
-     *
-     * <p>One thread per core but one. Width is bounded by {@link Admission}, not by the pool: the
-     * serial stages (parse, decode, rig, pack) want every core, the BC7 encode shards across cores
-     * itself and is gated by {@code BlockCompressor}'s permits, and heap pressure holds new imports
-     * back. Daemon threads, because a model that is still importing must never be a reason the game
-     * will not close.
      */
     private static final class Pool {
-        static final int WIDTH = Hardware.HERE.workers("gemrender.modelLoaders", 1.0,
-                Hardware.HERE.pick("gemrender.modelLoadersMax", Hardware.HERE.heap(), 4, 12, 64));
-        static final Executor LOADERS = admitted(Executors.newFixedThreadPool(WIDTH,
-                new ThreadFactory() {
-                    private final AtomicInteger counter = new AtomicInteger();
-
-                    @Override
-                    public Thread newThread(Runnable work) {
-                        Thread thread = new Thread(work,
-                                "GemRender model loader #" + counter.incrementAndGet());
-                        thread.setDaemon(true);
-                        return thread;
-                    }
-                }));
-
-        private static Executor admitted(ExecutorService pool) {
-            return work -> pool.execute(() -> {
-                Admission.enter(WIDTH);
-                try {
-                    work.run();
-                } finally {
-                    Admission.leave();
-                }
-            });
-        }
+        static final LoadQueue LOADERS = new LoadQueue("GemRender model loader",
+                Hardware.HERE.workers("gemrender.modelLoaders", 1.0,
+                        Hardware.HERE.pick("gemrender.modelLoadersMax", Hardware.HERE.heap(), 4, 12, 64)),
+                LoadPace.HERE);
+        static final Executor BACKGROUND = LOADERS.serial();
     }
 
     public static final class Handle<T> {
@@ -333,6 +329,12 @@ public final class ModelCache<T> {
         private int pendingGeneration = -1;
         @Nullable
         private CompletableFuture<Void> pending;
+        /** Null once started, or on an executor without lanes. */
+        @Nullable
+        private LoadQueue.Task queued;
+        private boolean queuedPassive;
+        private volatile boolean asked;
+        private volatile int lastAsked;
 
         private Handle(ModelCache<T> cache, ResourceLocation id) {
             this.cache = cache;
@@ -352,11 +354,15 @@ public final class ModelCache<T> {
          */
         @Nullable
         public T get() {
+            int now = frame;
+            if (lastAsked != now) {
+                lastAsked = now;
+            }
             if (visibleGeneration == cache.generation) {
                 return value;
             }
 
-            request();
+            request(true);
 
             // Re-read rather than returning null outright: on a synchronous executor the import has
             // already finished by now, and a caller that could have had the asset should have it.
@@ -375,14 +381,23 @@ public final class ModelCache<T> {
          */
         @Nullable
         public T getBlocking() {
-            request().join();
+            lastAsked = frame;
+            request(true).join();
             return loadedGeneration == cache.generation ? value : null;
+        }
+
+        /**
+         * Loads it when nothing on screen is waiting, for a model likely to be drawn soon. A {@link #get()}
+         * meanwhile moves it to the front.
+         */
+        public void prefetch() {
+            request(false);
         }
 
         /**
          * The import for the current generation: the one already running, or one started here.
          */
-        CompletableFuture<Void> request() {
+        private CompletableFuture<Void> request(boolean urgent) {
             int generation = cache.generation;
             if (loadedGeneration == generation) {
                 return COMPLETED;
@@ -395,20 +410,58 @@ public final class ModelCache<T> {
 
                 CompletableFuture<Void> running = pending;
                 if (running != null && pendingGeneration == generation) {
+                    if (urgent && queuedPassive && queued != null) {
+                        queuedPassive = false;
+                        ((LoadQueue) cache.executor).promote(queued);
+                    }
                     return running;
                 }
+
+                asked = true;
 
                 if (!cache.beginLoad()) {
                     return COMPLETED;
                 }
 
                 pendingGeneration = generation;
-                CompletableFuture<Void> started = CompletableFuture
-                        .runAsync(() -> load(generation), cache.executor)
-                        .whenComplete((ignored, error) -> cache.endLoad());
+                CompletableFuture<Void> started = new CompletableFuture<>();
                 pending = started;
+                queuedPassive = !urgent;
+                Runnable work = () -> {
+                    started(started);
+                    try {
+                        load(generation);
+                    } finally {
+                        cache.endLoad();
+                        started.complete(null);
+                    }
+                };
+                if (cache.executor instanceof LoadQueue lanes) {
+                    queued = lanes.submit(work, urgent);
+                } else {
+                    cache.executor.execute(work);
+                }
                 return started;
             }
+        }
+
+        private synchronized void started(CompletableFuture<Void> load) {
+            if (pending == load) {
+                queued = null;
+            }
+        }
+
+        /** Drops the import if no thread has taken it yet. */
+        private synchronized void abandon() {
+            if (queued == null || !((LoadQueue) cache.executor).cancel(queued)) {
+                return;
+            }
+            CompletableFuture<Void> dropped = pending;
+            queued = null;
+            pending = null;
+            pendingGeneration = -1;
+            cache.endLoad();
+            dropped.complete(null);
         }
 
         private void load(int generation) {

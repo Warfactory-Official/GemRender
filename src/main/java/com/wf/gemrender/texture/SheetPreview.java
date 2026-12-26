@@ -23,21 +23,22 @@ final class SheetPreview {
         int height = (layout.height() + factor * whole - 1) / (factor * whole) * whole;
 
         NativeImage out = new NativeImage(grid.sheetWidth(width), grid.sheetHeight(height), true);
-        int[] cells = null;
-        int cellsShrink = 0;
+        int[][] cells = new int[3][];
         for (int variant = 0; variant < grid.capacity(); variant++) {
             int shrink = grid.shrink(variant);
-            if (shrink != cellsShrink) {
-                cells = cells(layout, width / shrink, height / shrink);
-                cellsShrink = shrink;
-            }
-            for (int band = 0; band < grid.bands(); band++) {
-                tile(sheet, grid.tileX(variant, layout.width()), grid.tileY(variant, band, layout.height()),
-                        out, grid.tileX(variant, width), grid.tileY(variant, band, height),
-                        width / shrink, height / shrink, layout, cells, shrink,
-                        grid.bands() > 1 && band == grid.bands() - 1);
+            if (cells[shrink] == null) {
+                cells[shrink] = cells(layout, width / shrink, height / shrink);
             }
         }
+        Spread.over(grid.capacity() * grid.bands(), part -> {
+            int variant = part / grid.bands();
+            int band = part % grid.bands();
+            int shrink = grid.shrink(variant);
+            tile(sheet, grid.tileX(variant, layout.width()), grid.tileY(variant, band, layout.height()),
+                    out, grid.tileX(variant, width), grid.tileY(variant, band, height),
+                    width / shrink, height / shrink, layout, cells[shrink], shrink,
+                    grid.bands() > 1 && band == grid.bands() - 1);
+        });
         return out;
     }
 
