@@ -26,7 +26,12 @@ void flw_instanceVertex(in FlwInstance i) {
     flw_vertexPos = vec4(gemrender_depthPull(center, flw_cameraPos, size) + (corner.x * spunRight + corner.y * spunUp) * size, 1.0);
     // Zero = unfaced lighting: a billboard is a puff of volume, so every light reaches it from any side. A facing
     // term made a lamp light smoke only while it sat on one side of the view direction.
+    // Shader packs shade by the normal: zero => NaN => black.
+#if defined _CLRWL_IS_GBUFFERS_PASS || defined _CLRWL_IS_SHADOW_PASS
+    flw_vertexNormal = vec3(0.0, 1.0, 0.0);
+#else
     flw_vertexNormal = vec3(0.0);
+#endif
     vec4 color = gemrender_particleColor(p, s, unitAge);
     flw_vertexColor = vec4(color.rgb, color.a * near);
     flw_vertexOverlay = gemrender_particleOverlay(gemrender_particleHeat(s, unitAge), center, 0.5 * size);

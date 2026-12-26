@@ -11,6 +11,11 @@ void flw_materialFragment() {
         discard;
     }
     float heat = gemrender_fragHeat();
+    // Shader packs blend by alpha, no tau resolve. TODO: emission lost there.
+    #if defined _CLRWL_IS_GBUFFERS_PASS || defined _CLRWL_IS_SHADOW_PASS
+    flw_fragColor.a = c.a * (1.0 - heat);
+    return;
+    #endif
     float share = gemrender_bandShare(flw_fragOverlay.y);
     if (share <= 0.0) {
         discard;
