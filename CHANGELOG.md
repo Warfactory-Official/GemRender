@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `DirectRenderer.release(model)` frees the model's geometry and draw batches (was: kept until a resource reload).
 - Supersampled gun layer: light rim on the focused front sight.
 - Direct level draws take vanilla's fog, glint fades with it. 26.1: none yet.
 - `DirectStaging.ready(model)`: a model's first direct draw decodes its textures and encodes its meshes off the render

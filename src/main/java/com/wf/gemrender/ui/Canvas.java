@@ -69,10 +69,12 @@ public final class Canvas {
     private int[] batchTextures = new int[16 * CanvasGl.SLOTS];
     private int[] batchTextureCount = new int[16];
     private int[] batchClip = new int[16 * 5];
+    private boolean[] batchInvert = new boolean[16];
     private int batchCount;
     private boolean clipDirty;
     private boolean maskPass;
     private boolean masked;
+    private boolean invert;
 
     private float[] matrices = new float[6 * 16];
     private int depth;
@@ -264,6 +266,7 @@ public final class Canvas {
         vertexCount = 0;
         batchCount = 0;
         masked = false;
+        invert = false;
         depth = 0;
         a = 1;
         b = 0;
@@ -535,6 +538,19 @@ public final class Canvas {
     /** A {@link #mask} was drawn since {@code begin}. */
     public boolean masked() {
         return masked;
+    }
+
+    /**
+     * While on, shapes invert what lies behind them instead of painting their colour; alpha and antialiasing set how
+     * far. Mid-grey inverts to itself; two overlapping shapes cancel out. GUI pass on 26.1 (deferred, no target to
+     * read): painted in their colour. Off after {@code begin}.
+     */
+    public Canvas invert(boolean on) {
+        if (invert != on) {
+            invert = on;
+            clipDirty = true;
+        }
+        return this;
     }
 
     /** Vertical gradient, {@code top} at {@code y0}. */
@@ -1148,6 +1164,7 @@ public final class Canvas {
             batchTextureCount = Arrays.copyOf(batchTextureCount, capacity);
             batchTextures = Arrays.copyOf(batchTextures, capacity * CanvasGl.SLOTS);
             batchClip = Arrays.copyOf(batchClip, capacity * 5);
+            batchInvert = Arrays.copyOf(batchInvert, capacity);
         }
         batchFirst[batchCount] = vertexCount;
         batchTextureCount[batchCount] = 0;
@@ -1158,6 +1175,7 @@ public final class Canvas {
 
     private void writeClip(int batch) {
         System.arraycopy(clips, clipDepth * 5, batchClip, batch * 5, 5);
+        batchInvert[batch] = invert;
     }
 
     private void vertex(float x, float y, float u, float v, int argb, float p0, float p1, float p2, float p3,
@@ -1216,6 +1234,9 @@ public final class Canvas {
             int clip = i * 5;
             gl.scissor(batchClip[clip] != 0, batchClip[clip + 1], batchClip[clip + 2],
                     batchClip[clip + 3] - batchClip[clip + 1], batchClip[clip + 4] - batchClip[clip + 2]);
+            if (!maskPass) {
+                gl.invert(batchInvert[i]);
+            }
             gl.textures(batchTextures, i * CanvasGl.SLOTS, batchTextureCount[i]);
             gl.draw(baseVertex + first, (end - first) / 4);
         }

@@ -17,6 +17,7 @@ uniform sampler2D uTex4;
 uniform sampler2D uTex5;
 uniform sampler2D uTex6;
 uniform sampler2D uTex7;
+uniform bool uInvert;
 
 in vec2 vUv;
 in vec4 vColor;
@@ -261,5 +262,5 @@ void main() {
     if (color.a <= 0.0) {
         discard;
     }
-    fragColor = color;
+    fragColor = uInvert ? vec4(color.a) : color;
 }

@@ -50,6 +50,10 @@ final class ResidentMesh {
         this.morphed = InstanceCull.morphed(geometry);
     }
 
+    boolean resident() {
+        return users > 0;
+    }
+
     boolean morphed() {
         return morphed;
     }

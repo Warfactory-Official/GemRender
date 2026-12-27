@@ -89,6 +89,7 @@ public final class DirectRenderer {
     private static final GltfPose.Scratch SCRATCH = new GltfPose.Scratch();
 
     private static final BlendKey BLEND_PROBE = new BlendKey();
+    private static int releases;
 
     private static final AnimationBlend BLEND_LOADED = new AnimationBlend();
 
@@ -117,6 +118,7 @@ public final class DirectRenderer {
     /** Frees the GPU meshes {@code model} was made resident with; a run-time built model's only release. Render thread. */
     public static void release(GemRenderGltfModel model) {
         ResidentModels.free(model);
+        releases++;
     }
 
     /**
@@ -1235,6 +1237,11 @@ public final class DirectRenderer {
             count = 0;
         }
 
+        boolean dead() {
+            return merged ? !part.mesh()
+                    .resident() : part.deleted();
+        }
+
         @Override
         public DirectMaterial material() {
             return part.material();
@@ -1298,6 +1305,8 @@ public final class DirectRenderer {
         private final Map<PaletteKey, PaletteSlot> palettes = new HashMap<>();
 
         private final Map<BlendKey, PaletteSlot> blendPalettes = new HashMap<>();
+        /** {@link #releases} at the last {@link #sweep}. */
+        private int swept;
 
         /** {@link DrawLook#glint()} copies, drawn after this queue's own records; null until first glint. */
         @Nullable
@@ -1484,6 +1493,29 @@ public final class DirectRenderer {
             }
             palettes.clear();
             blendPalettes.clear();
+            if (swept != releases) {
+                swept = releases;
+                sweep();
+            }
+        }
+
+        private void sweep() {
+            drawOrder.clear();
+            batches.values()
+                    .removeIf(Batch::dead);
+            translucentBatches.values()
+                    .removeIf(Batch::dead);
+            slotBatches.values()
+                    .removeIf(Batch::dead);
+            mergedBatches.values()
+                    .removeIf(Batch::dead);
+            order.removeIf(batch -> {
+                if (!batch.dead()) {
+                    return false;
+                }
+                batch.free();
+                return true;
+            });
         }
 
         /** Batches dropped with their buffers: their parts' meshes are gone. */

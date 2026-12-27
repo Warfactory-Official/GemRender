@@ -85,6 +85,7 @@ final class ResidentModel {
 
     void delete() {
         for (Part part : parts) {
+            part.deleted = true;
             if (part.mesh()
                     .morphed()) {
                 InstanceCull.free(part.firstBox(), part.boxes());
@@ -109,6 +110,7 @@ final class ResidentModel {
         /** {@link DirectTextures#slot} of the material texture at {@link #materialGeneration}. */
         private int materialSlot;
         private int materialGeneration = -1;
+        private boolean deleted;
 
         Part(ResidentMesh mesh, DirectMaterial material, @Nullable String slot, int firstBox, int boxes) {
             this.mesh = mesh;
@@ -120,6 +122,10 @@ final class ResidentModel {
 
         ResidentMesh mesh() {
             return mesh;
+        }
+
+        boolean deleted() {
+            return deleted;
         }
 
         DirectMaterial material() {

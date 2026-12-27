@@ -25,6 +25,8 @@ final class CanvasGl {
 
     private int program;
     private int matrixLoc;
+    private int invertLoc;
+    private boolean inverting;
     private int vao;
     private int vbo;
     private int ibo;
@@ -73,6 +75,8 @@ final class CanvasGl {
             return false;
         }
         matrixLoc = glGetUniformLocation(program, "uMatrix");
+        invertLoc = glGetUniformLocation(program, "uInvert");
+        inverting = false;
         int previous = glGetInteger(GL_CURRENT_PROGRAM);
         GlStateManager._glUseProgram(program);
         for (int i = 0; i < SLOTS; i++) {
@@ -264,12 +268,34 @@ final class CanvasGl {
         if (maskAlpha) {
             GlStateManager._blendFuncSeparate(GL_ZERO, GL_ONE, GL_ZERO, GL_ZERO);
         } else {
-            GlStateManager._blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            blendNormal();
+        }
+        if (inverting) {
+            glUniform1i(invertLoc, 0);
+            inverting = false;
         }
         GlStateManager._disableDepthTest();
         GlStateManager._depthMask(false);
         GlStateManager._disableCull();
         return base;
+    }
+
+    /** Until the next {@link #bind}. */
+    void invert(boolean on) {
+        if (on == inverting) {
+            return;
+        }
+        if (on) {
+            GlStateManager._blendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
+        } else {
+            blendNormal();
+        }
+        glUniform1i(invertLoc, on ? 1 : 0);
+        inverting = on;
+    }
+
+    private static void blendNormal() {
+        GlStateManager._blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
 
     void textures(int[] ids, int offset, int count) {
