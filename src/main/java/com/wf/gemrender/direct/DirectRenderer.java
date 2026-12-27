@@ -638,6 +638,9 @@ public final class DirectRenderer {
             if (outlines) {
                 drawOutlines(program, outlineCopies);
             }
+            if (pass == DirectPass.LEVEL) {
+                DepthRefresh.beforeLevel();
+            }
             drawPile(queue, program, false, false);
             drawPile(queue, program, true, behindWater);
             if (entityGlints != null) {
@@ -782,6 +785,9 @@ public final class DirectRenderer {
                 glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, ring.mirror());
             }
             if (!batches.isEmpty()) {
+                if (pass == DirectPass.LEVEL) {
+                    DepthRefresh.beforeLevel();
+                }
                 guest.flush(pass, batches);
             }
             if (entityGlints != null) {
