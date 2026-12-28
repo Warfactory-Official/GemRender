@@ -11,6 +11,8 @@
     "ExtendedShaderMixin",
     "IrisRenderingPipelineAccessor",
     "IrisRenderingPipelineMixin",
+    "ProgramSamplersMixin",
+    "ProgramSourceMixin",
     "ShadowRendererMixin",
     "TransformPatcherMixin"
   ]

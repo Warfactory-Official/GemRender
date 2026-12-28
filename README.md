@@ -58,7 +58,7 @@ sibling `GemRender-Vulkan` worktree own **26.2+**, with Tenon and OpenGL/Vulkan 
 | Loader | NeoForge 21.1.248 | Loader 0.19.3, API 0.116.15 | Forge 47.4.23 | Loader 0.19.3, API 0.92.2 | NeoForge 26.1.2.126 | Loader 0.19.5, API 0.155.3 |
 | Java | 21 | 21 | 17 | 17 | 25 | 25 |
 | Flywheel | 1.0.6, bundled | 1.0.6, bundled | 1.0.6, bundled | 1.0.6-281, bundled | 1.0.7-mc26.1, bundled | 1.0.7-mc26.1, bundled |
-| Iris shader packs | yes | yes | Colorwheel + Oculus | yes (Colorwheel) | Colorwheel 26.1 (unreleased) | Colorwheel 26.1 (unreleased) |
+| Iris shader packs | yes | yes | Colorwheel + Oculus | yes (Colorwheel) | yes; Flywheel models: Colorwheel 26.1 (unreleased) | yes; Flywheel models: Colorwheel 26.1 (unreleased) |
 | Lights | yes | yes | yes | yes | yes | yes |
 | Terrain transparency | GemRender split | GemRender split | GemRender split | GemRender split | opt-in split | opt-in split |
 

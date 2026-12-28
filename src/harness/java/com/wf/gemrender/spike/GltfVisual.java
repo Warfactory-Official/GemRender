@@ -130,7 +130,7 @@ public final class GltfVisual extends AbstractVisual implements EffectVisual<Glt
 
 			instance.variant(gltf.variant(VARIANT_INDEX >= 0 ? VARIANT_INDEX : i % gltf.variantCount()));
 
-			instance.light(LightTexture.FULL_BRIGHT);
+			instance.light(LightSpike.wanted() ? 15 << 20 : LightTexture.FULL_BRIGHT);
 			instance.setChanged();
 
 			phases[i] = effect.sync()

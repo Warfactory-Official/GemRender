@@ -20,7 +20,8 @@ public final class SamplerBindings {
     public static int[] units() {
         return new int[] {BoneBuffer.TEXTURE_UNIT, MorphBuffer.TEXTURE_UNIT, ParticleBuffer.TEXTURE_UNIT,
                 VolumeBuffer.TEXTURE_UNIT, VolumeNoise.TEXTURE_UNIT, SceneDepth.TEXTURE_UNIT,
-                VolumeAtlas.TEXTURE_UNIT, PaintArray.TEXTURE_UNIT, TextureUnits.ABSORBANCE_BAND};
+                VolumeAtlas.TEXTURE_UNIT, PaintArray.TEXTURE_UNIT, TextureUnits.ABSORBANCE_BAND,
+                TextureUnits.LIGHT_COOKIES, TextureUnits.LIGHT_GRID, TextureUnits.LIGHT_SHADOWS};
     }
 
 

@@ -137,6 +137,10 @@ if (project.hasProperty('directinterleave')) {
     props.put 'gemrender.directinterleave', 'true'
 }
 
+if (project.hasProperty('canvasSpike')) {
+    props.put 'gemrender.canvasspike', 'true'
+}
+
 if (project.hasProperty('svgSpike')) {
     props.put 'gemrender.svgspike', 'true'
     props.put 'gemrender.canvasgpu', 'true'
@@ -412,6 +416,15 @@ if (project.hasProperty('dumpAtlas')) {
 
 if (project.hasProperty('irisPbr')) {
     props.put 'gemrender.irispbr', project.property('irisPbr').toString()
+}
+
+if (project.hasProperty('packLights')) {
+    props.put 'gemrender.packlights', project.property('packLights').toString()
+}
+
+// Dev-only check; Iris programs name Sampler1 for vanilla items that bind no overlay => throws on any dropped item.
+if (project.hasProperty('iris') && minecraft_version.startsWith('26.')) {
+    props.put 'neoforge.disableGlValidation', 'true'
 }
 
 if (project.hasProperty('irisGuest')) {

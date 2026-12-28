@@ -89,7 +89,7 @@ public class GemRenderInstance extends ColoredLitInstance {
     /**
      * Pattern in rest-pose model space (moves with its part), triplanar; masked texels become
      * {@code base * paint / reference}.
-     * {@link Paint#NONE} = authored look. Skip while {@link com.wf.gemrender.iris.ShaderPacks#inUse}: a pack
+     * {@link Paint#NONE} = authored look. Skip while {@link com.wf.gemrender.iris.ShaderPacks#dropsMaterials}: the pack
      * drops the fragment stage that undoes the painted vertex outputs.
      */
     public GemRenderInstance paint(Paint paint, int reference, int restBase) {

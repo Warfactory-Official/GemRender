@@ -218,7 +218,7 @@ Pattern layer shared by every model: memory = paints + models, painted copies st
 Paint woodland = PaintArray.texture(id("textures/paint/woodland.png"), 6.0f); // tiling, blocks per repeat
 Paint olive = PaintArray.solid(0x4B5320);
 Matrix4f[] rest = gltf.restPalette();                                          // once per model
-if (gltf.paintable() && !ShaderPacks.inUse()) {                               // every frame:
+if (gltf.paintable() && !ShaderPacks.dropsMaterials()) {                               // every frame:
     instance.paint(woodland, gltf.paintReference(), BoneBuffer.getInstance().addSharedPalette(rest, gltf.jointCount()));
 }                                                                              // Paint.NONE = authored
 DirectRenderer.submitPalette(gltf, palette, morphs, pose, light, overlay, argb, DirectPass.GUI, variant,
@@ -234,7 +234,7 @@ DirectRenderer.submitPalette(gltf, palette, morphs, pose, light, overlay, argb, 
 - Atlas byte: emissive alpha = `120c` solid, `136 + 119c` pattern; nearest-sampled, 121..135 gap absorbs BC7 error.
 - `paintable()` false (no mask on the sheet) => painting draws garbage. Mask on a wrapping material => ERROR in the log.
 - Cheapest painted sheet: every material metallic 0, roughness 1, no normal / metallic-roughness map, no emission => 2 bands instead of 3.
-- Shader pack => fragment stage dropped => painted vertex outputs reach the pack raw. Skip paint there.
+- `ShaderPacks.dropsMaterials()` => painted vertex outputs reach the pack raw. Skip paint there.
 - Painted => instance tint rgb ignored (overlay carries the reference); alpha kept.
 - `PaintArray.clear()` on reload invalidates every `Paint`. Layers `-Dgemrender.paintsize` (512)^2, unit 19.
 
@@ -2103,8 +2103,8 @@ Point and spot lights, forward-shaded: every surface shader adds `albedo x E` be
 ### Submitting
 
 Immediate mode: a provider is polled on the render thread at the start of every level frame. Nothing
-persists between frames; interpolate with `partialTick` yourself. `Lights.shading()` false (shader pack) =>
-not polled, nothing shaded: keep a fallback (lightmap boost) for lights that matter.
+persists between frames; interpolate with `partialTick` yourself. `Lights.shading()` false =>
+not polled, nothing shaded.
 
 ```java
 LightCookie beam = Lights.cookie(ResourceLocation.fromNamespaceAndPath("mymod", "textures/light/torch.png"));
@@ -2183,7 +2183,11 @@ IR: `_grl_irSum` after the call (already inside the result under `MERGED`); unde
 
 ### Shader packs
 
-Off while an Iris pack is in use: the pack's programs replace every patched one.
+- Intensity raises the pack's block light level, colour tints the surface: the pack decides the final look.
+- IR lights join the colour (`SPLIT` acts as `MERGED`), no night-sky term.
+- Voxy LOD terrain: unlit.
+- Pack program with a geometry / tessellation stage or without a light level varying: unlit, named in the log.
+- `-Dgemrender.packlights=false`: off.
 
 ---
 
@@ -2279,7 +2283,7 @@ is read from `GlStateManager`'s shadow. `glBufferData` per flush 30 us; persiste
 
 - `implements SharpTextScreen` (marker) => the screen's `Font` text samples sharp-bilinear; or `SharpText.begin()` / `end()` around `Font` calls.
 - == vanilla at integer GUI scale; even stems under fractional pose / GUI scale. Other text untouched.
-- NORMAL display mode, `text` / `text_intensity` pages only. Inert under an Iris pack (nodes with Iris).
+- NORMAL display mode, `text` / `text_intensity` pages only. Inert in the level pass under an Iris pack.
 - 26.1: judged when the text element is created; drawn through substitute `GUI_TEXT` / `GUI_TEXT_INTENSITY` pipelines (`core/gui_sharp_text*.fsh`).
 
 ## 12. Vector graphics (SVG)
@@ -2441,10 +2445,9 @@ sections 1 to 5 and 7, and the two appearance interfaces in section 6.
 
 Capabilities absent on a target rather than different; none is API:
 
-- **Iris/shader packs**: 1.21.1 (both loaders) and 1.20.1 Fabric (through Colorwheel). None on 1.20.1
-  Forge or 26.1.
+- **Iris/shader packs**: 26.1: no Flywheel instances (models, particles) without a Colorwheel 26.1 build; direct
+  path and lights work. 1.21.1 Fabric: Colorwheel, not iris-flw-compat.
 - **Item renderer on 26.1 Fabric**: claimed by model JSON as on 26.1 NeoForge.
-- **Lights** ([section 9](#9-lights)): 1.21.1 NeoForge only.
 - **Water split, and with it the cloud half, opt-in on 26.1** (`-Dgemrender.watersplit=force`,
   `-Dgemrender.cloudsplit=force`): on, OIT composites on the wrong side of water. Off, translucent
   models occlude the vanilla translucent surfaces behind them.

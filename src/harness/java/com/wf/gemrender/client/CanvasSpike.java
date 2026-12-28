@@ -45,7 +45,7 @@ public final class CanvasSpike {
 		}
 		switch (phase) {
 			case 0 -> {
-				if (mc.screen instanceof TitleScreen && ++wait > 20) {
+				if ((mc.screen instanceof TitleScreen || mc.level != null && mc.screen == null) && ++wait > 20) {
 					mc.setScreen(new SpikeScreen());
 					phase = 1;
 					wait = 0;
@@ -54,10 +54,12 @@ public final class CanvasSpike {
 			case 1 -> {
 				if (!verdict.isEmpty()) {
 					generationBefore = readGeneration();
-					GemRender.LOGGER.info("canvasSpike {}", verdict);
+					GemRender.LOGGER.info("canvasSpike level={} {}", mc.level != null, verdict);
 					mc.reloadResourcePacks();
 					phase = 2;
 					wait = 0;
+				} else if (!(mc.screen instanceof SpikeScreen)) {
+					phase = 0;
 				}
 			}
 			case 2 -> {

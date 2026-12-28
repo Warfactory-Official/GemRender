@@ -11,7 +11,7 @@ import java.util.function.Supplier;
  * Dynamic point and spot lights, forward-shaded in terrain (vanilla + Sodium), entity, particle,
  * Flywheel and direct-path shaders. Shadows per light ({@link LightSink#point}).
  *
- * <p>Off while an Iris shader pack is in use.
+ * <p>Under an Iris shader pack: block light level and tint of the pack's own programs. IR lights join the colour.
  */
 public final class Lights {
     /**
@@ -38,9 +38,9 @@ public final class Lights {
         PROVIDERS.remove(provider);
     }
 
-    /** False => providers not polled, nothing shaded (shader pack): keep a fallback. */
+    /** False => providers not polled, nothing shaded: keep a fallback. */
     public static boolean shading() {
-        return !LightShaders.standDown();
+        return true;
     }
 
     /**

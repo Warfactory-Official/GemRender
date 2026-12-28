@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Dynamic lights work under Iris shader packs (were off): block light level + tint in the pack's own programs, Colorwheel
+  included. `Lights.shading()` stays true. Voxy LOD terrain unlit under a pack.
+- 26.1: Iris shader packs supported on both loaders for the direct path and lights.
+- Order-independent transparency under packs with float or signed targets (Complementary, BSL).
+- `SharpText` works on screens while a pack is active.
+- `ShaderPacks.dropsMaterials()`: gate paint on this instead of `inUse()`; false under Colorwheel on packs that support it.
 - `DirectRenderer.release(model)` frees the model's geometry and draw batches (was: kept until a resource reload).
 - Supersampled gun layer: light rim on the focused front sight.
 - Direct level draws take vanilla's fog, glint fades with it. 26.1: none yet.

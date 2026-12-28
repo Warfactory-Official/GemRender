@@ -55,7 +55,9 @@ tasks.register('stripIrisFlwJarJar', Jar) {
 tasks.register('prepareRunMods') {
     group = 'build'
     description = 'Syncs run/mods, run/shaderpacks and run/config/iris.properties to the -P flags.'
-    if (irisEnabled && !colorwheelRequested) {
+    def irisFlw = configurations.shaderMod.dependencies.any { it.name == 'iris-flw-compat' }
+    def bridgeless = !irisFlw && configurations.colorwheelMod.dependencies.empty
+    if (irisEnabled && !colorwheelRequested && irisFlw) {
         dependsOn tasks.named('stripIrisFlwJarJar')
     }
 
@@ -83,6 +85,8 @@ tasks.register('prepareRunMods') {
                     throw new GradleException("-Pcolorwheel: nothing to install. Set colorwheel_version in " +
                             "versions/${project.name}/gradle.properties, or pass a jar: -Pcolorwheel=<path>.")
                 }
+            } else if (bridgeless) {
+                logger.lifecycle 'Shader stack: no Flywheel bridge for this Minecraft; a pack turns Flywheel off'
             } else {
                 // Not every node has an iris-flw-compat built against this Flywheel: 1.20.1's newest
                 // is for the old com.jozufozu one. Colorwheel does the same job there, so say so
@@ -97,10 +101,12 @@ tasks.register('prepareRunMods') {
             }
             copy {
                 from others
-                from bridge
+                if (bridge != null) {
+                    from bridge
+                }
                 into modsDir
             }
-            logger.lifecycle "Shader stack: ${(others + [bridge]).collect { it.name }.join(', ')}"
+            logger.lifecycle "Shader stack: ${(others + [bridge]).findAll().collect { it.name }.join(', ')}"
         } else {
             logger.lifecycle 'Shader stack: none (run/mods emptied)'
         }

@@ -441,7 +441,8 @@ public final class DirectRenderer {
     private static DirectPass queueFor(DirectPass pass) {
         //? if >=26.1 {
 
-        /*return sink;
+        /*return sink == DirectPass.LEVEL && guest != null && guest.active() && guest.shadowPass()
+                ? DirectPass.SHADOW : sink;
         *///?} else {
         if (pass != DirectPass.LEVEL) {
             return pass;

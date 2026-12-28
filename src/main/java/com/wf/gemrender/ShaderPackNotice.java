@@ -10,21 +10,18 @@ import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
 
 /**
- * Tells a player running an Iris or Oculus shader pack that GemRender's lights are off (the pack replaces the shaders
- * they are drawn in) and, without a Flywheel compat mod, that models draw on the CPU: Flywheel's backends stand down
- * under a pack unless Colorwheel (or Iris &amp; Oculus Flywheel Compat) keeps them on. Shown once per world join and again
- * whenever the pack is switched back on.
+ * Tells a player running an Iris or Oculus shader pack without a Flywheel compat mod that models draw on the CPU:
+ * Flywheel's backends stand down under a pack unless Colorwheel (or Iris &amp; Oculus Flywheel Compat) keeps them on.
+ * Shown once per world join and again whenever the pack is switched back on.
  */
 public final class ShaderPackNotice {
     private static final MethodHandle GET_INSTANCE;
     private static final MethodHandle IN_USE;
-    // Two ids, so the second toast queues instead of replacing the first; 1.20.1 has only its fixed set.
+    // 1.20.1 has only its fixed set.
     //? if >=1.20.5 {
-    private static final SystemToast.SystemToastId LIGHTING = new SystemToast.SystemToastId(10000L);
     private static final SystemToast.SystemToastId COLORWHEEL = new SystemToast.SystemToastId(10000L);
     //?} else {
-    /*private static final SystemToast.SystemToastIds LIGHTING = SystemToast.SystemToastIds.UNSECURE_SERVER_WARNING;
-    private static final SystemToast.SystemToastIds COLORWHEEL = SystemToast.SystemToastIds.PERIODIC_NOTIFICATION;
+    /*private static final SystemToast.SystemToastIds COLORWHEEL = SystemToast.SystemToastIds.PERIODIC_NOTIFICATION;
     *///?}
     private static boolean shown;
 
@@ -57,7 +54,6 @@ public final class ShaderPackNotice {
         }
         if (!shown) {
             shown = true;
-            toast(minecraft, LIGHTING, "GemRender: advanced lighting disabled", "Dynamic lights are off while shaders are on.");
             if (!compatInstalled) {
                 showColorwheel(minecraft);
             }

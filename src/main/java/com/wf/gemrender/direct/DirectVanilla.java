@@ -78,7 +78,7 @@ public final class DirectVanilla {
 	}
 *///?}
 
-    static Matrix4f projection() {
+    public static Matrix4f projection() {
         //? if >=26.1 {
 		/*GpuBufferSlice slice = RenderSystem.getProjectionMatrixBuffer();
 		if (slice == null) {
@@ -112,7 +112,7 @@ public final class DirectVanilla {
 	}
 *///?}
 
-    static void bindLightAndOverlay(int overlayUnit, int lightUnit) {
+    public static void bindLightAndOverlay(int overlayUnit, int lightUnit) {
         //? if >=26.1 {
 		/*var gameRenderer = Minecraft.getInstance().gameRenderer;
 
@@ -133,7 +133,7 @@ public final class DirectVanilla {
         //?}
     }
 
-    static void unbindTextures(int atlasUnit, int overlayUnit, int lightUnit) {
+    public static void unbindTextures(int atlasUnit, int overlayUnit, int lightUnit) {
         //? if >=26.1 {
 		
 		/*GL33C.glBindSampler(atlasUnit, 0);
@@ -148,7 +148,7 @@ public final class DirectVanilla {
         //?}
     }
 
-    static void bindTexture(int unit, ResourceLocation texture) {
+    public static void bindTexture(int unit, ResourceLocation texture) {
         AbstractTexture bound = Minecraft.getInstance()
                 .getTextureManager()
                 .getTexture(texture);

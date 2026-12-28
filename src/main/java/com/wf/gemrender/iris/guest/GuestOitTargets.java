@@ -1,6 +1,7 @@
 package com.wf.gemrender.iris.guest;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.wf.gemrender.render.GlState;
 import java.nio.ByteBuffer;
 import org.lwjgl.system.MemoryStack;
 
@@ -65,7 +66,7 @@ final class GuestOitTargets {
             }
         }
 
-        GlStateManager._colorMask(true, true, true, true);
+        GlState.colorMask(true, true, true, true);
         GlStateManager._disableScissorTest();
         GlStateManager._glBindFramebuffer(GL_FRAMEBUFFER, depthRangeFbo);
         glClearBufferfv(GL_COLOR, 0, DEPTH_RANGE_CLEAR);

@@ -8,6 +8,7 @@
   },
   "client": [
     "EquipmentLayerRendererMixin",
+    "GlBufferAccessor",
     "GuiItemAtlasMixin",
     "ItemInHandRendererMixin",
     "ItemStackRenderStateMixin",

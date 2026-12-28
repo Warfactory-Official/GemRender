@@ -97,7 +97,7 @@ final class GuestOit {
         }
         GuestOitTargets targets = targets(oit);
         bind(TextureUnits.GUEST_OIT_DEPTH_RANGE, GL_TEXTURE_2D, targets.depthRange());
-        bind(TextureUnits.GUEST_OIT_BLUE_NOISE, GL_TEXTURE_2D, NoiseTextures.BLUE_NOISE.getId());
+        bind(TextureUnits.GUEST_OIT_BLUE_NOISE, GL_TEXTURE_2D, GuestVanilla.id(NoiseTextures.BLUE_NOISE));
         if (pass == OitPass.EVALUATE) {
             for (int set = 0; set < oit.sets(); set++) {
                 bind(TextureUnits.GUEST_OIT_COEFFICIENTS + set, GL_TEXTURE_2D_ARRAY, targets.coefficients(set));
@@ -128,19 +128,19 @@ final class GuestOit {
         GlStateManager._depthMask(false);
         GlStateManager._disableCull();
         GlState.enableBlend();
-        GlStateManager._blendEquation(GL_FUNC_ADD);
+        GlState.blendEquation(GL_FUNC_ADD);
         GlStateManager._blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         GlStateManager._glUseProgram(resources.composite());
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
         GlState.disableBlend();
-        GlStateManager._colorMask(false, false, false, false);
+        GlState.colorMask(false, false, false, false);
         GlStateManager._enableDepthTest();
         GlStateManager._depthFunc(GL_LEQUAL);
         GlStateManager._depthMask(true);
         GlStateManager._glUseProgram(depthProgram);
         glDrawArrays(GL_TRIANGLES, 0, 3);
-        GlStateManager._colorMask(true, true, true, true);
+        GlState.colorMask(true, true, true, true);
 
         glBindVertexArray(0);
         GlStateManager._glUseProgram(0);
@@ -195,13 +195,18 @@ final class GuestOit {
                 """);
     }
 
-    /** Pack's colour for draw buffer {@code slot}, normalised target => clamped. */
-    private static String source(Map<Integer, String> outputs, int slot) {
+    /** Pack's colour for draw buffer {@code slot}, clamped to what the target stores. */
+    private static String source(ForwardOit oit, Map<Integer, String> outputs, int slot) {
         String source = outputs.get(slot);
         if (source == null) {
             throw new IllegalStateException("OIT draw buffer slot " + slot + " is never written by the pack");
         }
-        return "clamp(" + source + ", 0.0, 1.0)";
+        String rgb = switch (oit.ranges()[slot]) {
+            case UNORM -> "clamp(" + source + ".rgb, 0.0, 1.0)";
+            case SNORM -> "clamp(" + source + ".rgb, -1.0, 1.0)";
+            case FLOAT -> source + ".rgb";
+        };
+        return "vec4(" + rgb + ", clamp(" + source + ".a, 0.0, 1.0))";
     }
 
     private static void coefficients(StringBuilder out, ForwardOit oit, Map<Integer, String> outputs) {
@@ -220,7 +225,7 @@ final class GuestOit {
         attachment = 0;
         for (int set = 0; set < oit.sets(); set++) {
             out.append("    {\n        float transmittance = 1.0 - ")
-                    .append(source(outputs, set))
+                    .append(source(oit, outputs, set))
                     .append(".a;\n        float d = transmittance > 1e-5 ? depth - adjustment : depth;\n")
                     .append("        vec4[4] c = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));\n")
                     .append("        _gr_oitAddTransmittance(c, transmittance, d, ")
@@ -252,7 +257,7 @@ final class GuestOit {
         normalizedDepth(out);
         for (int slot = 0; slot < oit.sets(); slot++) {
             out.append("    {\n        vec4 v = ")
-                    .append(source(outputs, slot))
+                    .append(source(oit, outputs, slot))
                     .append(";\n        float transmittance = 1.0 - v.a;\n")
                     .append("        float d = transmittance > 1e-5 ? depth - adjustment : depth;\n")
                     .append(oit.premultiplied()[slot] ? "" : "        v.rgb *= v.a;\n")

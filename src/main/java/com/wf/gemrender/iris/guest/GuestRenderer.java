@@ -2,9 +2,6 @@ package com.wf.gemrender.iris.guest;
 
 import com.wf.gemrender.render.GlState;
 import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import com.wf.gemrender.direct.DirectGuest;
 import com.wf.gemrender.direct.DirectMaterial;
 import com.wf.gemrender.direct.DirectPass;
@@ -14,7 +11,6 @@ import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
@@ -64,11 +60,8 @@ final class GuestRenderer {
         if (program == null || batches.isEmpty()) {
             return;
         }
-        Frame frame = new Frame(new Matrix4f(RenderSystem.getModelViewMatrix()),
-                new Matrix4f(RenderSystem.getProjectionMatrix()), Minecraft.getInstance()
-                .getWindow());
+        GuestVanilla.Frame frame = GuestVanilla.frame(textureMatrix);
         STATE.saveDeep();
-        RenderSystem.setTextureMatrix(textureMatrix);
         GlStateManager._enableDepthTest();
         GlStateManager._depthFunc(GL_EQUAL);
         GlState.colorMask(true, true, true, true);
@@ -79,12 +72,12 @@ final class GuestRenderer {
                 GlStateManager._depthMask(false);
                 cull(!batch.material()
                         .doubleSided());
-                ExtendedShader shader = apply(program, batch, frame, texture, true);
+                ExtendedShader shader = apply(pipeline, program, batch, frame, texture, true);
                 batch.draw();
-                shader.clear();
+                GuestVanilla.clear(shader);
             }
         } finally {
-            RenderSystem.resetTextureMatrix();
+            GuestVanilla.endGlint();
             GlStateManager._depthFunc(GL_LEQUAL);
             GlStateManager._depthMask(true);
             STATE.restore();
@@ -94,15 +87,9 @@ final class GuestRenderer {
     static void flush(IrisRenderingPipeline pipeline, DirectPass pass, List<? extends DirectGuest.Batch> batches) {
         GuestPrograms.track(pipeline);
 
-        Frame frame = new Frame(new Matrix4f(RenderSystem.getModelViewMatrix()),
-                new Matrix4f(RenderSystem.getProjectionMatrix()), Minecraft.getInstance()
-                .getWindow());
-        GameRenderer renderer = Minecraft.getInstance().gameRenderer;
+        GuestVanilla.Frame frame = GuestVanilla.frame(new Matrix4f());
         STATE.saveDeep();
-        renderer.lightTexture()
-                .turnOnLightLayer();
-        renderer.overlayTexture()
-                .setupOverlayColor();
+        GuestVanilla.lightAndOverlay();
         GlStateManager._enableDepthTest();
         GlStateManager._depthFunc(GL_LEQUAL);
         GlState.colorMask(true, true, true, true);
@@ -111,7 +98,7 @@ final class GuestRenderer {
                 for (DirectGuest.Batch batch : batches) {
                     DirectMaterial material = batch.material();
                     float cutoff = batch.blended() ? SHADOW_TRANSLUCENT_CUTOFF : material.alphaCutoff();
-                    draw(GuestPrograms.get(pipeline, Role.SHADOW, cutoff, null), batch, frame, false, false);
+                    draw(pipeline, GuestPrograms.get(pipeline, Role.SHADOW, cutoff, null), batch, frame, false, false);
                 }
                 return;
             }
@@ -124,7 +111,7 @@ final class GuestRenderer {
                 if (batch.blended()) {
                     blended.add(batch);
                 } else {
-                    draw(GuestPrograms.get(pipeline, opaque, material.alphaCutoff(), null), batch, frame, false,
+                    draw(pipeline, GuestPrograms.get(pipeline, opaque, material.alphaCutoff(), null), batch, frame, false,
                             !material.doubleSided());
                 }
             }
@@ -135,25 +122,19 @@ final class GuestRenderer {
             if (oit == null || !oit(pipeline, translucent, oit, blended, frame)) {
                 for (DirectGuest.Batch batch : blended) {
                     DirectMaterial material = batch.material();
-                    draw(GuestPrograms.get(pipeline, translucent, material.alphaCutoff(), null), batch, frame, true,
+                    draw(pipeline, GuestPrograms.get(pipeline, translucent, material.alphaCutoff(), null), batch, frame, true,
                             !material.doubleSided());
                 }
             }
         } finally {
-            renderer.lightTexture()
-                    .turnOffLightLayer();
-            renderer.overlayTexture()
-                    .teardownOverlayColor();
-            GlStateManager._blendEquation(GL_FUNC_ADD);
+            GuestVanilla.releaseTextures();
+            GlState.blendEquation(GL_FUNC_ADD);
             STATE.restore();
         }
     }
 
-    private record Frame(Matrix4f modelView, Matrix4f projection, Window window) {
-    }
-
     /** {@code program} null => pack lacks it; logged at build. */
-    private static void draw(GuestProgram program, DirectGuest.Batch batch, Frame frame, boolean blend,
+    private static void draw(IrisRenderingPipeline pipeline, GuestProgram program, DirectGuest.Batch batch, GuestVanilla.Frame frame, boolean blend,
                              boolean cull) {
         if (program == null) {
             return;
@@ -170,9 +151,9 @@ final class GuestRenderer {
         if (batch.emissionMask()) {
             alpha(batch.texture(), GL_ONE);
         }
-        ExtendedShader shader = apply(program, batch, frame);
+        ExtendedShader shader = apply(pipeline, program, batch, frame);
         batch.draw();
-        shader.clear();
+        GuestVanilla.clear(shader);
         if (batch.emissionMask()) {
             alpha(batch.texture(), GL_ALPHA);
         }
@@ -180,44 +161,20 @@ final class GuestRenderer {
 
     /** What a sample of {@code texture} returns as alpha. */
     private static void alpha(ResourceLocation texture, int source) {
-        GlStateManager._bindTexture(Minecraft.getInstance()
+        GlStateManager._bindTexture(GuestVanilla.id(Minecraft.getInstance()
                 .getTextureManager()
-                .getTexture(texture)
-                .getId());
+                .getTexture(texture)));
         GlStateManager._texParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, source);
     }
 
-    private static ExtendedShader apply(GuestProgram program, DirectGuest.Batch batch, Frame frame) {
-        return apply(program, batch, frame, batch.texture(), false);
+    private static ExtendedShader apply(IrisRenderingPipeline pipeline, GuestProgram program, DirectGuest.Batch batch, GuestVanilla.Frame frame) {
+        return apply(pipeline, program, batch, frame, batch.texture(), false);
     }
 
-    private static ExtendedShader apply(GuestProgram program, DirectGuest.Batch batch, Frame frame,
+    private static ExtendedShader apply(IrisRenderingPipeline pipeline, GuestProgram program, DirectGuest.Batch batch, GuestVanilla.Frame frame,
                                         ResourceLocation texture, boolean glint) {
-        RenderSystem.setShaderTexture(0, texture);
         ExtendedShader shader = program.shader();
-        //? if >=1.21 {
-        shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, frame.modelView(), frame.projection(), frame.window());
-        //?} else {
-        /*// 1.20.1 has no setDefaultUniforms: VertexBuffer._drawWithShader's sequence.
-        for (int i = 0; i < 12; i++) {
-            shader.setSampler("Sampler" + i, RenderSystem.getShaderTexture(i));
-        }
-        set(shader.MODEL_VIEW_MATRIX, u -> u.set(frame.modelView()));
-        set(shader.PROJECTION_MATRIX, u -> u.set(frame.projection()));
-        set(shader.INVERSE_VIEW_ROTATION_MATRIX, u -> u.set(RenderSystem.getInverseViewRotationMatrix()));
-        set(shader.COLOR_MODULATOR, u -> u.set(RenderSystem.getShaderColor()));
-        set(shader.GLINT_ALPHA, u -> u.set(RenderSystem.getShaderGlintAlpha()));
-        set(shader.FOG_START, u -> u.set(RenderSystem.getShaderFogStart()));
-        set(shader.FOG_END, u -> u.set(RenderSystem.getShaderFogEnd()));
-        set(shader.FOG_COLOR, u -> u.set(RenderSystem.getShaderFogColor()));
-        set(shader.FOG_SHAPE, u -> u.set(RenderSystem.getShaderFogShape().getIndex()));
-        set(shader.TEXTURE_MATRIX, u -> u.set(RenderSystem.getTextureMatrix()));
-        set(shader.GAME_TIME, u -> u.set(RenderSystem.getShaderGameTime()));
-        set(shader.SCREEN_SIZE, u -> u.set((float) frame.window().getWidth(), (float) frame.window().getHeight()));
-        set(shader.LINE_WIDTH, u -> u.set(RenderSystem.getShaderLineWidth()));
-        RenderSystem.setupShaderLights(shader);
-        *///?}
-        shader.apply();
+        GuestVanilla.apply(pipeline, shader, frame, texture);
         glUniform1i(program.glintUv(), glint ? 1 : 0);
         TextureAtlasSprite sprite = batch.sprite();
         if (sprite == null) {
@@ -229,15 +186,6 @@ final class GuestRenderer {
         return shader;
     }
 
-    //? if <1.21 {
-    /*private static void set(@org.jetbrains.annotations.Nullable com.mojang.blaze3d.shaders.Uniform uniform,
-                            java.util.function.Consumer<com.mojang.blaze3d.shaders.Uniform> value) {
-        if (uniform != null) {
-            value.accept(uniform);
-        }
-    }
-    *///?}
-
     private static void cull(boolean cull) {
         if (cull) {
             GlStateManager._enableCull();
@@ -248,7 +196,7 @@ final class GuestRenderer {
 
     /** False: a producer failed to build (logged); caller draws native. */
     private static boolean oit(IrisRenderingPipeline pipeline, Role role, ForwardOit oit,
-                               List<DirectGuest.Batch> batches, Frame frame) {
+                               List<DirectGuest.Batch> batches, GuestVanilla.Frame frame) {
         GuestProgram target = GuestPrograms.get(pipeline, role, 0.0f, null);
         if (target == null) {
             return false;
@@ -267,7 +215,7 @@ final class GuestRenderer {
 
         RenderTargets renderTargets = ((IrisRenderingPipelineAccessor) pipeline).gemrender$renderTargets();
         GuestOitTargets targets = GuestOit.targets(oit);
-        targets.prepare(renderTargets.getDepthTexture(), renderTargets.getCurrentWidth(),
+        targets.prepare(GuestVanilla.depth(renderTargets), renderTargets.getCurrentWidth(),
                 renderTargets.getCurrentHeight());
 
         for (OitPass pass : OitPass.values()) {
@@ -278,14 +226,14 @@ final class GuestRenderer {
             };
             for (int i = 0; i < batches.size(); i++) {
                 DirectGuest.Batch batch = batches.get(i);
-                ExtendedShader shader = apply(producers[pass.ordinal()][i], batch, frame);
+                ExtendedShader shader = apply(pipeline, producers[pass.ordinal()][i], batch, frame);
                 // apply() bound the pack's framebuffer and blend, per buffer behind GlStateManager's cache:
                 // producers own both, set uncached.
                 GlStateManager._glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
                 GlState.enableBlend();
                 glEnable(GL_BLEND);
                 int equation = pass == OitPass.DEPTH_RANGE ? GL_MAX : GL_FUNC_ADD;
-                GlStateManager._blendEquation(equation);
+                GlState.blendEquation(equation);
                 glBlendEquation(equation);
                 GlStateManager._blendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
                 glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
@@ -294,11 +242,11 @@ final class GuestRenderer {
                         .doubleSided());
                 GuestOit.bindProducerTextures(oit, pass);
                 batch.draw();
-                shader.clear();
+                GuestVanilla.clear(shader);
             }
         }
         GuestOit.unbindProducerTextures(oit);
-        GlStateManager._blendEquation(GL_FUNC_ADD);
+        GlState.blendEquation(GL_FUNC_ADD);
 
         target.target(pipeline)
                 .bind();

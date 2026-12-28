@@ -24,7 +24,12 @@ import static org.lwjgl.opengl.GL11C.GL_ZERO;
  * Wavelet OIT over a pack's own translucent program: CrankShaft {@code ContractProperties.nativeForwardOit}, no
  * adapter spec. Every draw buffer accumulated, its own coefficient set; {@code null} => native translucency.
  */
-record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied) {
+record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied, Range[] ranges) {
+    /** What a draw buffer stores of its colour channels. */
+    enum Range {
+        UNORM, SNORM, FLOAT
+    }
+
     private static final Pattern COMMENT = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern SIDE_EFFECT = Pattern.compile(
             "\\b(buffer|imageStore|imageAtomic\\w*|atomicCounter\\w*|atomic\\w*|gl_FragDepth)\\b");
@@ -66,6 +71,7 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied) {
                 : ((BlendModeOverrideAccessor) override).gemrender$blendMode();
 
         boolean[] premultiplied = new boolean[buffers.length];
+        Range[] ranges = new Range[buffers.length];
         for (int slot = 0; slot < buffers.length; slot++) {
             InternalTextureFormat format = Objects.requireNonNull(source.getParent()
                             .getPackDirectives()
@@ -74,12 +80,8 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied) {
                             .get(buffers[slot]))
                     .getInternalFormat();
             String name = format.name();
-            if (name.endsWith("I") || name.endsWith("_SNORM")) {
+            if (name.endsWith("I")) {
                 return reject(source, "colortex" + buffers[slot] + " has unsupported format " + format);
-            }
-            // Float targets need an opacity contract (CrankShaft: certified adapter); none here.
-            if (name.contains("F") || format == InternalTextureFormat.RGB9_E5) {
-                return reject(source, "colortex" + buffers[slot] + " is floating point (" + format + ")");
             }
             BlendMode mode = global;
             for (BufferBlendInformation buffer : source.getDirectives()
@@ -95,13 +97,14 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied) {
                 return reject(source, "colortex" + buffers[slot] + " is not source-over");
             }
             premultiplied[slot] = mode.srcRgb() == GL_ONE;
+            ranges[slot] = name.endsWith("_SNORM") ? Range.SNORM : name.endsWith("F") ? Range.FLOAT : Range.UNORM;
         }
 
         int[] ranks = new int[buffers.length];
         Arrays.fill(ranks, buffers.length <= 2 ? 3 : buffers.length <= 4 ? 2 : 1);
         GemRender.LOGGER.info("Guest OIT on {}: targets {} ranks {}", source.getName(), Arrays.toString(buffers),
                 Arrays.toString(ranks));
-        return new ForwardOit(buffers, ranks, premultiplied);
+        return new ForwardOit(buffers, ranks, premultiplied, ranges);
     }
 
     private static boolean sourceOverAlpha(BlendMode mode) {

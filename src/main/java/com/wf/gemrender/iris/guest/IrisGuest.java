@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.direct.DirectGuest;
 import com.wf.gemrender.direct.DirectPass;
 import com.wf.gemrender.direct.DirectRenderer;
+import com.wf.gemrender.direct.DirectVanilla;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shadows.ShadowRenderer;
@@ -37,7 +38,7 @@ public final class IrisGuest implements DirectGuest {
 
     @Override
     public Matrix4f viewProjection(Matrix4f out) {
-        return out.set(RenderSystem.getProjectionMatrix())
+        return out.set(DirectVanilla.projection())
                 .mul(RenderSystem.getModelViewMatrix());
     }
 

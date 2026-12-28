@@ -66,7 +66,7 @@ public final class SpikeVisual extends AbstractVisual implements EffectVisual<Sp
 			instance.pose.translation(x, y, z);
 			instance.colorArgb(0xFF000000 | hueForIndex(i));
 
-			instance.light(LightTexture.FULL_BRIGHT);
+			instance.light(LightSpike.wanted() ? 15 << 20 : LightTexture.FULL_BRIGHT);
 			instance.setChanged();
 
 			instances[i] = instance;

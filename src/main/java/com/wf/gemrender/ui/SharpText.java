@@ -105,7 +105,7 @@ import java.util.Map;
 
 /**
  * Opt-in sharp-bilinear vanilla {@code Font} output. Active inside {@link #begin}/{@link #end} or while a
- * {@link SharpTextScreen} renders; vanilla text elsewhere is untouched. Inert under an Iris pack.
+ * {@link SharpTextScreen} renders; vanilla text elsewhere is untouched. Inert in the level pass of an Iris pack.
  */
 public final class SharpText {
     private static final String PROGRAM_PREFIX = "gemrender_";
@@ -137,7 +137,7 @@ public final class SharpText {
 
     public static boolean active() {
         //? if iris {
-        return (depth > 0 || screen) && !ShaderPacks.inUse();
+        return (depth > 0 || screen) && !ShaderPacks.drawingLevel();
         //?} else {
         /*return depth > 0 || screen;
         *///?}

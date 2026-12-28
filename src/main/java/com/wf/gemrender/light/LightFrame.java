@@ -116,14 +116,16 @@ public final class LightFrame {
         levelGpu.begin();
         LightGlare.clear();
         LightShafts.clear();
-        if (LightShaders.standDown()) {
-            return;
-        }
         long start = System.nanoTime();
         ensureBuffers();
 
         collected = 0;
+        boolean pack = LightShaders.packInUse();
         irView = Lights.irView();
+        if (pack && irView == Lights.IrView.SPLIT) {
+            // No IR output in pack programs: IR light joins the colour the sensor reads.
+            irView = Lights.IrView.MERGED;
+        }
         for (Lights.Provider provider : Lights.providers()) {
             provider.collect(sink, partialTick);
         }
@@ -155,8 +157,8 @@ public final class LightFrame {
         ubo.putFloat((float) (eye.x - camSx * 16.0)).putFloat((float) (eye.y - camSy * 16.0))
                 .putFloat((float) (eye.z - camSz * 16.0)).putFloat(irView.ordinal());
         ubo.putInt(camSx).putInt(camSy).putInt(camSz).putInt(0);
-        float night = irView == Lights.IrView.OFF ? 0.0f : Lights.nightSky(irView);
-        ubo.putFloat(night).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+        float night = pack || irView == Lights.IrView.OFF ? 0.0f : Lights.nightSky(irView);
+        ubo.putFloat(night).putFloat(0.0f).putFloat(pack ? skyBrightness(partialTick) : 0.0f).putFloat(0.0f);
         ubo.position(HEADER_BYTES);
         float near = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f - 16.0f;
         int far = 0;
@@ -217,6 +219,17 @@ public final class LightFrame {
         lastShadowDropped = dropped;
         cpuNanos += System.nanoTime() - start;
         cpuSamples++;
+    }
+
+    /** Vanilla sky light factor 0.2..1 -> 0..1. */
+    private static float skyBrightness(float partialTick) {
+        //? if >=26.1 {
+        /*float darken = Minecraft.getInstance().gameRenderer.getMainCamera().attributeProbe()
+                .getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR, partialTick);
+        *///?} else {
+        float darken = Minecraft.getInstance().level.getSkyDarken(partialTick);
+        //?}
+        return Math.max(0.0f, (darken - 0.2f) / 0.8f);
     }
 
     /**

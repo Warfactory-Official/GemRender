@@ -76,6 +76,7 @@ def uiMixinConfig = "gemrender.${uiMixinSet}.mixins.json"
 stonecutter.constants.match(loader, 'forge', 'neoforge', 'fabric')
 
 stonecutter.constants.put('iris', irisSupported)
+stonecutter.constants.put('colorwheel', irisSupported && !colorwheel_version.isEmpty())
 stonecutter.constants.put('water', waterSupported)
 stonecutter.constants.put('direct', directSupported)
 stonecutter.constants.put('lights', lightsSupported)
@@ -850,6 +851,8 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             ui_path                : uiSupported,
             ui_config              : uiMixinConfig,
             iris_path              : irisSupported,
+            irisflw_path           : irisSupported && !irisflw_version.isEmpty(),
+            colorwheel_path        : irisSupported && !colorwheel_version.isEmpty(),
 
             flywheel_vendored_version: flywheel_vendored_version,
             mod_id                 : mod_id,

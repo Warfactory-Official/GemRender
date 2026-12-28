@@ -149,14 +149,24 @@ final class GuestPrograms {
         ForwardOit oit = key.pass() == null ? null : oit(pipeline, role);
         GuestBuild.begin(new GuestBuild(stages -> transform(stages, key.pass(), oit), samplers(key.pass(), oit)));
         try {
+            AlphaTest alphaTest = new AlphaTest(AlphaTestFunction.GREATER, key.cutoff());
+            //? if >=26.1 {
+            /*ExtendedShader shader = (ExtendedShader) ShaderCreator.create(pipeline, name,
+                            net.irisshaders.iris.pipeline.programs.ShaderKey.ENTITIES_CUTOUT, source, role.programId,
+                            before, after, alphaTest, IrisVertexFormats.ENTITY, INPUTS,
+                            pipeline.getFrameUpdateNotifier(), pipeline, flipped, FogMode.PER_VERTEX, false, false,
+                            role.shadow, false, pipeline.getCustomUniforms())
+                    .shader()
+                    .get();
+            *///?} else {
             ExtendedShader shader = ShaderCreator.create(pipeline, name, source, role.programId, before, after,
-                    new AlphaTest(AlphaTestFunction.GREATER, key.cutoff()), IrisVertexFormats.ENTITY, INPUTS,
-                    pipeline.getFrameUpdateNotifier(), pipeline, flipped, FogMode.PER_VERTEX, false, false,
-                    role.shadow, false, pipeline.getCustomUniforms());
+                    alphaTest, IrisVertexFormats.ENTITY, INPUTS, pipeline.getFrameUpdateNotifier(), pipeline, flipped,
+                    FogMode.PER_VERTEX, false, false, role.shadow, false, pipeline.getCustomUniforms());
+            //?}
             GemRender.LOGGER.info("Guest program {} built over {}", name, source.getName());
             return new GuestProgram(shader, before, after,
-                    org.lwjgl.opengl.GL20C.glGetUniformLocation(shader.getId(), "_gr_uvRegion"),
-                    org.lwjgl.opengl.GL20C.glGetUniformLocation(shader.getId(), "_gr_glintUv"));
+                    org.lwjgl.opengl.GL20C.glGetUniformLocation(GuestVanilla.id(shader), "_gr_uvRegion"),
+                    org.lwjgl.opengl.GL20C.glGetUniformLocation(GuestVanilla.id(shader), "_gr_glintUv"));
         } catch (IOException | RuntimeException e) {
             GemRender.LOGGER.error("Could not build GemRender's guest program over {} ({}); those copies are not "
                     + "drawn under this pack", source.getName(), name, e);

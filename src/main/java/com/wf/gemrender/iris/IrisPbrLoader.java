@@ -6,6 +6,7 @@ import com.wf.gemrender.GemRender;
 import com.wf.gemrender.texture.AtlasTexture;
 import com.wf.gemrender.texture.CompressedTexture;
 import com.wf.gemrender.texture.LabPbr;
+import com.wf.gemrender.texture.Pixels;
 import com.wf.gemrender.texture.SurfaceBake;
 //? if >=1.21 {
 import net.irisshaders.iris.pbr.loader.PBRTextureLoader.PBRTextureConsumer;
@@ -15,8 +16,13 @@ import net.irisshaders.iris.pbr.loader.PBRTextureLoaderRegistry;
 import net.irisshaders.iris.texture.pbr.loader.PBRTextureLoaderRegistry;
 *///?}
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.server.packs.resources.ResourceManager;
+
+//? if >=26.1 {
+/*import org.lwjgl.opengl.GL11C;
+*///?}
 
 import java.io.File;
 import java.io.IOException;
@@ -52,7 +58,7 @@ final class IrisPbrLoader {
         NativeImage out = new NativeImage(sheet.getWidth(), sheet.getHeight(), false);
         for (int y = 0; y < out.getHeight(); y++) {
             for (int x = 0; x < out.getWidth(); x++) {
-                out.setPixelRGBA(x, y, y < band ? LabPbr.normal(sheet.getPixelRGBA(x, band + y))
+                Pixels.set(out, x, y, y < band ? LabPbr.normal(Pixels.get(sheet, x, band + y))
                         : LabPbr.FLAT_NORMAL);
             }
         }
@@ -63,9 +69,9 @@ final class IrisPbrLoader {
         NativeImage out = new NativeImage(sheet.getWidth(), sheet.getHeight(), false);
         for (int y = 0; y < out.getHeight(); y++) {
             for (int x = 0; x < out.getWidth(); x++) {
-                out.setPixelRGBA(x, y, y < band
-                        ? LabPbr.specular(sheet.getPixelRGBA(x, band + y),
-                        sheet.getPixelRGBA(x, 2 * band + y))
+                Pixels.set(out, x, y, y < band
+                        ? LabPbr.specular(Pixels.get(sheet, x, band + y),
+                        Pixels.get(sheet, x, 2 * band + y))
                         : LabPbr.INERT_SPECULAR);
             }
         }
@@ -82,8 +88,8 @@ final class IrisPbrLoader {
         dump(normal, "labpbr_n");
         dump(specular, "labpbr_s");
 
-        consumer.acceptNormalTexture(new DynamicTexture(normal));
-        consumer.acceptSpecularTexture(new DynamicTexture(specular));
+        consumer.acceptNormalTexture(texture(normal));
+        consumer.acceptSpecularTexture(texture(specular));
     }
 
     /** {@link SurfaceBake#PAINTED_BANDS}: one surface for the whole sheet. */
@@ -94,22 +100,45 @@ final class IrisPbrLoader {
 
     private static DynamicTexture texel(int colour) {
         NativeImage image = new NativeImage(1, 1, false);
-        image.setPixelRGBA(0, 0, colour);
+        Pixels.set(image, 0, 0, colour);
+        return texture(image);
+    }
+
+    private static DynamicTexture texture(NativeImage image) {
+        //? if >=26.1 {
+        /*return new DynamicTexture(() -> "GemRender LabPBR", image);
+        *///?} else {
         return new DynamicTexture(image);
+        //?}
+    }
+
+    private static int id(AbstractTexture texture) {
+        //? if >=26.1 {
+        /*return com.wf.gemrender.render.Vanilla.textureId(texture.getTexture());
+        *///?} else {
+        return texture.getId();
+        //?}
     }
 
     private static void loadAtlas(AtlasTexture atlas, ResourceManager resources, PBRTextureConsumer consumer) {
         if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
             acceptInert(consumer);
         } else if (atlas.bands() == SurfaceBake.BANDS) {
-            acceptUploaded(atlas.getId(), atlas.width(), atlas.height(), consumer);
+            acceptUploaded(id(atlas), atlas.width(), atlas.height(), consumer);
         }
     }
 
     private static void acceptUploaded(int id, int width, int height, PBRTextureConsumer consumer) {
         try (NativeImage sheet = new NativeImage(width, height, false)) {
             GlStateManager._bindTexture(id);
+            //? if >=26.1 {
+            /*GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH, 0);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS, 0);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS, 0);
+            GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, sheet.getPointer());
+            *///?} else {
             sheet.downloadTexture(0, false);
+            //?}
             accept(sheet, SurfaceBake.BANDS, consumer);
         }
     }
@@ -119,7 +148,7 @@ final class IrisPbrLoader {
         if (atlas.bands() == SurfaceBake.PAINTED_BANDS) {
             acceptInert(consumer);
         } else if (atlas.bands() == SurfaceBake.BANDS) {
-            acceptUploaded(atlas.getId(), atlas.width(), atlas.height(), consumer);
+            acceptUploaded(id(atlas), atlas.width(), atlas.height(), consumer);
         }
     }
 }

@@ -167,7 +167,32 @@ public final class LightShaders {
                 _grl_irOut = vec4(_grl_albedo * (_grl_irSum + gemrender_nightSky(_grl_sky)), %1$s.a);
                 """;
 
+    /**
+     * Lightmap level l lights by {@code l / (4 - 3 l)}: irradiance adds there, then back to a level. Capped at 14 / 15,
+     * packs treat 15 as emissive. {@code _grl_night.z} = sky brightness. rgb = tint, w = block light level.
+     */
+    private static final String PACK_LIGHT = """
+            vec4 gemrender_packLight(vec3 _grl_p, vec3 _grl_n, vec2 _grl_lm) {
+                gemrender_lightPrepare(_grl_p);
+                if (_grl_cameraSection.w == 0) {
+                    return vec4(1.0, 1.0, 1.0, _grl_lm.x);
+                }
+                vec3 _grl_e = gemrender_lights(_grl_p, gemrender_lightNormal(_grl_n));
+                float _grl_peak = max(_grl_e.r, max(_grl_e.g, _grl_e.b));
+                if (_grl_peak <= 0.0) {
+                    return vec4(1.0, 1.0, 1.0, _grl_lm.x);
+                }
+                vec2 _grl_l = clamp(_grl_lm, 0.0, 1.0);
+                vec2 _grl_b = _grl_l / (4.0 - 3.0 * _grl_l);
+                float _grl_sum = min(_grl_b.x + _grl_peak, 1.0);
+                float _grl_level = min(4.0 * _grl_sum / (1.0 + 3.0 * _grl_sum), 0.9333);
+                float _grl_share = _grl_peak / (_grl_peak + _grl_b.x + _grl_b.y * _grl_night.z);
+                return vec4(mix(vec3(1.0), _grl_e / _grl_peak, _grl_share), max(_grl_level, _grl_lm.x));
+            }
+            """;
+
     private static String include;
+    private static String packInclude;
     private static volatile MethodHandle veilRenderer;
     private static MethodHandle veilMask;
     /** Shaders whose vertex stage was replaced beyond patching; their fragment stage is left alone too. */
@@ -194,6 +219,23 @@ public final class LightShaders {
             }
         }
         return include;
+    }
+
+    /** {@link #include} with its defines substituted (Iris has already preprocessed the pack) plus the pack entry point. */
+    static synchronized String packInclude() {
+        if (packInclude == null) {
+            String source = include();
+            Matcher define = Pattern.compile("(?m)^#define (\\w+)(?: (\\w+))?$").matcher(source);
+            String text = define.replaceAll("");
+            define.reset();
+            while (define.find()) {
+                if (define.group(2) != null) {
+                    text = text.replaceAll("\\b" + define.group(1) + "\\b", define.group(2));
+                }
+            }
+            packInclude = text.replaceAll("//[^\\n]*", "") + PACK_LIGHT;
+        }
+        return packInclude;
     }
 
     public static String vanilla(String name, boolean vertex, String source) {
@@ -375,7 +417,8 @@ public final class LightShaders {
     }
 
 
-    static boolean standDown() {
+    /** Lit through {@link PackLightShaders}: no IR output, no Voxy LOD light. */
+    static boolean packInUse() {
         //? if iris {
         return ShaderPacks.inUse();
         //?} else {
