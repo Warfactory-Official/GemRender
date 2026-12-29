@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Order-independent transparency is drawn after block entities (was: before them), so it sorts against their depth.
 - Dynamic lights work under Iris shader packs (were off): block light level + tint in the pack's own programs, Colorwheel
   included. `Lights.shading()` stays true. Voxy LOD terrain unlit under a pack.
 - 26.1: Iris shader packs supported on both loaders for the direct path and lights.
