@@ -15,6 +15,20 @@ import static org.lwjgl.opengl.GL42C.*;
 
 @Tag("gl")
 class CompressedTextureGlTest {
+    /** From 1.21.11 the texture is allocated through Minecraft's device, which only a running client has. */
+    private static void createDevice(long window) {
+        //? if >=26.1 {
+        /*if (RenderSystem.tryGetDevice() == null) {
+            RenderSystem.initRenderer(new com.mojang.blaze3d.opengl.GlBackend().createDevice(window,
+                    (id, type) -> null, new com.mojang.blaze3d.shaders.GpuDebugOptions(0, false, false)));
+        }
+        *///?} elif >=1.21.11 {
+        /*if (RenderSystem.tryGetDevice() == null) {
+            RenderSystem.initRenderer(window, 0, false, (id, type) -> null, false);
+        }
+        *///?}
+    }
+
     @Test
     @DisplayName("strips arrive as the whole sheet, height not a multiple of the strip")
     void strips() {
@@ -22,6 +36,7 @@ class CompressedTextureGlTest {
             if (!RenderSystem.isOnRenderThread()) {
                 RenderSystem.initRenderThread();
             }
+            createDevice(gl.window());
             int width = 2052;
             int height = 4106;
             byte[] blocks = new byte[BlockCompressor.blockBytes(width, height)];

@@ -59,7 +59,7 @@ public final class HandLayer {
     }
 
     static boolean begin() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return false;
         *///?} else {
         active = false;

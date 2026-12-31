@@ -22,6 +22,15 @@ base {
 tasks.withType(Jar).matching { it.name == 'jar' || it.name == 'sourcesJar' }.configureEach {
     from(rootProject.file('LICENSE'), rootProject.file('LICENSE.LESSER'))
 }
+// Flywheel's MIT notice travels with every jar holding the vendored engine or declaring its mod id.
+if (flywheel_vendored.toBoolean()) {
+    tasks.withType(Jar).matching { it.name in ['jar', 'sourcesJar', 'flywheelStubJar'] }.configureEach {
+        from(rootProject.file('src/flywheel/NOTICE.md')) {
+            into 'META-INF'
+            rename { 'NOTICE-flywheel.md' }
+        }
+    }
+}
 
 def mcVersion = stonecutter.current.version
 gradle.ext.assertMainMinecraftVersion(mcVersion)
@@ -61,35 +70,60 @@ def benchSupported = bench_supported.toBoolean()
 
 def flywheelVendored = flywheel_vendored.toBoolean()
 
+// Colorwheel built from src/colorwheel: compiled into GemRender's jar beside the vendored Flywheel, else nested as its
+// own jar beside upstream Flywheel.
+def colorwheelBundled = !colorwheel_vendored_version.isEmpty()
+def colorwheelNested = colorwheelBundled && !flywheelVendored
+def colorwheelSupported = irisSupported && (colorwheelBundled || !colorwheel_version.isEmpty())
+
 def waterSupported = water_supported.toBoolean()
 
 def directSupported = direct_supported.toBoolean()
 
 def lightsSupported = lights_supported.toBoolean()
 def uiSupported = ui_supported.toBoolean()
-def directMixinSet = stonecutter.eval(mcVersion, '>=26.1') ? 'direct26' : 'direct'
+def directMixinSet = stonecutter.eval(mcVersion, '>=1.21.11') ? 'direct26' : 'direct'
 def renderDocCompat = stonecutter.eval(mcVersion, '>=26.1')
 def directMixinConfig = "gemrender.${directMixinSet}.mixins.json"
-def uiMixinSet = stonecutter.eval(mcVersion, '>=26.1') ? 'ui26' : 'ui'
+def uiMixinSet = stonecutter.eval(mcVersion, '>=1.21.11') ? 'ui26' : 'ui'
 def uiMixinConfig = "gemrender.${uiMixinSet}.mixins.json"
 
 stonecutter.constants.match(loader, 'forge', 'neoforge', 'fabric')
 
 stonecutter.constants.put('iris', irisSupported)
-stonecutter.constants.put('colorwheel', irisSupported && !colorwheel_version.isEmpty())
+stonecutter.constants.put('colorwheel', colorwheelSupported)
 stonecutter.constants.put('water', waterSupported)
 stonecutter.constants.put('direct', directSupported)
 stonecutter.constants.put('lights', lightsSupported)
 
-stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=26.1')) {
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=1.21.11')) {
     replace('ResourceLocation', 'Identifier')
     replace('com.mojang.blaze3d.platform.GlStateManager', 'com.mojang.blaze3d.opengl.GlStateManager')
     replace('net.minecraft.client.renderer.RenderType', 'net.minecraft.client.renderer.rendertype.RenderType')
-
-    replace('net.minecraft.client.renderer.LightTexture', 'net.minecraft.util.LightCoordsUtil')
-    replace('LightTexture.FULL_BRIGHT', 'LightCoordsUtil.FULL_BRIGHT')
     replace('net.minecraft.client.GraphicsStatus', 'net.minecraft.client.GraphicsPreset')
     replace('options.graphicsMode()', 'options.graphicsPreset()')
+}
+
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=26.1')) {
+    replace('net.minecraft.client.renderer.LightTexture', 'net.minecraft.util.LightCoordsUtil')
+    replace('LightTexture.FULL_BRIGHT', 'LightCoordsUtil.FULL_BRIGHT')
+    replace('graphics.drawString(', 'graphics.text(')
+}
+
+// Source spells GuiGraphics, which 26.1 renamed. A word match, so GuiGraphicsExtension and the like stay.
+stonecutter.replacements.regex(stonecutter.eval(mcVersion, '>=26.1')) {
+    replace('\\bGuiGraphics\\b', 'GuiGraphicsExtractor', '\\bGuiGraphicsExtractor\\b', 'GuiGraphics')
+}
+
+// Names only 26.1 has, so that a >=26.1 branch can be widened to 1.21.11. A rule runs backwards on every other
+// node, so only names no older version spells can go here.
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=1.21.11') && stonecutter.eval(mcVersion, '<26.1')) {
+    replace('client.renderer.state.gui.', 'client.gui.render.state.')
+    replace('client/renderer/state/gui/', 'client/gui/render/state/')
+    replace('client.renderer.state.level.CameraRenderState', 'client.renderer.state.CameraRenderState')
+    replace('extractRenderStateWithTooltipAndSubtitles', 'renderWithTooltipAndSubtitles')
+    replace('addBlitToCurrentLayer', 'submitBlitToCurrentLayer')
+    replace('addPicturesInPictureState', 'submitPicturesInPictureState')
 }
 
 println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
@@ -154,6 +188,8 @@ sourceSets {
     harness {}
 
     flywheel {}
+
+    colorwheel {}
 }
 
 if (!harness_supported.toBoolean()) {
@@ -168,6 +204,11 @@ if (!flywheel_vendored.toBoolean()) {
     sourceSets.flywheel.java.setSrcDirs([])
     sourceSets.flywheel.resources.setSrcDirs([])
 }
+if (!colorwheelBundled) {
+    sourceSets.colorwheel.java.setSrcDirs([])
+    sourceSets.colorwheel.resources.setSrcDirs([])
+}
+apply from: "${rootProject.projectDir}/gradle/colorwheel.gradle"
 
 if (isLegacy) {
     legacyForge.version = forge_version
@@ -195,12 +236,22 @@ modding.with {
             if (flywheelVendored) {
                 sourceSet sourceSets.flywheel
             }
+            if (colorwheelBundled && !colorwheelNested) {
+                sourceSet sourceSets.colorwheel
+            }
             if (harnessSupported) {
                 sourceSet sourceSets.harness
             }
 
             if (benchEnabled && benchSupported) {
                 sourceSet sourceSets.bench
+            }
+        }
+
+        // A mod of its own in dev runs too, as the nested jar is in production.
+        if (colorwheelNested) {
+            colorwheel {
+                sourceSet sourceSets.colorwheel
             }
         }
     }
@@ -210,6 +261,12 @@ modding.with {
 
     if (flywheelVendored) {
         addModdingDependenciesTo(sourceSets.flywheel)
+        // Shipped in the jar from the engine's own resources, where FML looks for it by default. Read through the
+        // source set so that a node that is not the active one gets Stonecutter's rewritten copy.
+        accessTransformers.from sourceSets.flywheel.resources.matching { include 'META-INF/accesstransformer.cfg' }
+    }
+    if (colorwheelBundled) {
+        addModdingDependenciesTo(sourceSets.colorwheel)
     }
 
     if (!isLegacy) {
@@ -248,7 +305,7 @@ modding.with {
 
         data {
             // 26.1 moddev: no data type (split client / server).
-            if (stonecutter.eval(mcVersion, '>=26.1')) {
+            if (stonecutter.eval(mcVersion, '>=1.21.11')) {
                 clientData()
             } else {
                 data()
@@ -294,6 +351,9 @@ tasks.named('jar') {
     if (flywheelVendored) {
         from sourceSets.flywheel.output
     }
+    if (colorwheelBundled && !colorwheelNested) {
+        from sourceSets.colorwheel.output
+    }
 }
 
 // Fabric-only sources, in both source sets: the Fabric API event registrations that stand in for the
@@ -323,7 +383,7 @@ if (!irisSupported || !irisflw_version) {
     sourceSets.main.resources.exclude 'gemrender.irisflw.mixins.json'
 }
 
-if (!irisSupported || !colorwheel_version) {
+if (!colorwheelSupported) {
     sourceSets.main.java.exclude 'com/wf/gemrender/mixin/colorwheel/**'
     sourceSets.main.resources.exclude 'gemrender.colorwheel.mixins.json'
 }
@@ -348,7 +408,7 @@ if (!uiSupported) {
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/ui/**'
     sourceSets.test.java.exclude 'com/wf/gemrender/ui/**'
 }
-if (stonecutter.eval(mcVersion, '>=26.1')) {
+if (stonecutter.eval(mcVersion, '>=1.21.11')) {
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/core/sharp_text*'
 } else {
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/core/gui_sharp_text*'
@@ -376,7 +436,7 @@ if (!directSupported) {
 }
 
 if (harnessSupported) {
-    if (stonecutter.eval(mcVersion, '>=26.1')) {
+    if (stonecutter.eval(mcVersion, '>=1.21.11')) {
         sourceSets.harness.resources.exclude 'assets/gemrender/models/item/spike.json'
     } else {
         sourceSets.harness.resources.exclude 'assets/gemrender/items/**'
@@ -385,6 +445,12 @@ if (harnessSupported) {
 }
 
 tasks.named('processResources', ProcessResources) {
+    // 1.21.11 only, where the projection buffers are three classes.
+    if (stonecutter.eval(mcVersion, '>=26.1')) {
+        filesMatching('gemrender.direct26.mixins.json') {
+            filter { String line -> line.contains('"Cached') ? null : line }
+        }
+    }
     filesMatching('*.mixins.json') {
         filter { String line -> line.replace('"JAVA_21"', "\"JAVA_${java_version}\"") }
     }
@@ -417,7 +483,7 @@ if (isLegacy) {
     if (irisSupported && irisflw_version) {
         mixinConfigs += 'gemrender.irisflw.mixins.json'
     }
-    if (irisSupported && colorwheel_version) {
+    if (colorwheelSupported) {
         mixinConfigs += 'gemrender.colorwheel.mixins.json'
     }
     if (lightsSupported) {
@@ -551,7 +617,7 @@ dependencies {
     // ktx_version may exceed lwjgl_version: struct classes + natives only; calls via Libktx (libffi).
     compileOnly("org.lwjgl:lwjgl-ktx:${ktx_version}") { transitive = false }
 
-    def ktxRuntime = stonecutter.eval(mcVersion, '>=26.1') ? 'runtimeOnly' : 'additionalRuntimeClasspath'
+    def ktxRuntime = stonecutter.eval(mcVersion, '>=1.21.11') ? 'runtimeOnly' : 'additionalRuntimeClasspath'
     add(ktxRuntime, "org.lwjgl:lwjgl-ktx:${ktx_version}") { transitive = false }
     jarJar("org.lwjgl:lwjgl-ktx:${ktx_version}") { transitive = false }
 
@@ -788,6 +854,7 @@ tasks.register('makeKtxAssets', JavaExec) {
 // configurations they resolve through differ, and those stay in each buildscript.
 ext.shaderRunDir = runDir
 ext.shaderInternalDir = internalDir
+ext.b3dValidationByDefault = !isLegacy && stonecutter.eval(stonecutter.current.version, '>=1.21.11')
 apply from: "${rootProject.projectDir}/gradle/shader-mods.gradle"
 
 def renderDocCaptureDir = new File(runDir, 'renderdoc')
@@ -852,7 +919,9 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             ui_config              : uiMixinConfig,
             iris_path              : irisSupported,
             irisflw_path           : irisSupported && !irisflw_version.isEmpty(),
-            colorwheel_path        : irisSupported && !colorwheel_version.isEmpty(),
+            colorwheel_path        : colorwheelSupported,
+            colorwheel_vendored    : colorwheelBundled && !colorwheelNested,
+            colorwheel_vendored_version: colorwheel_vendored_version,
 
             flywheel_vendored_version: flywheel_vendored_version,
             mod_id                 : mod_id,

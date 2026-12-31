@@ -4,6 +4,7 @@ import com.wf.gemrender.GemRender;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 import java.io.IOException;
@@ -23,8 +24,8 @@ public final class ComputeProgram {
     }
 
     /**
-     * {@code assets/gemrender/shaders/<resource>} linked; render thread. Null => GL &lt; 4.3, SSBO bindings not
-     * above {@code minBinding}, or the build failed (warned: {@code "<what>: ..."}).
+     * {@code assets/gemrender/shaders/<resource>} linked; render thread. Null => not {@link #capable}, SSBO
+     * bindings not above {@code minBinding}, or the build failed (warned: {@code "<what>: ..."}).
      */
     @Nullable
     public static ComputeProgram build(String resource, int minBinding, String what) {
@@ -107,8 +108,22 @@ public final class ComputeProgram {
         return new ComputeProgram(linked);
     }
 
+    /**
+     * GL 4.3, or the extensions that carry it. Vanilla (and NeoForge 21.11+'s early window) asks for a 3.x core
+     * context and NVIDIA returns exactly that version, so the version alone would leave every compute path on the CPU.
+     */
+    public static boolean capable(GLCapabilities caps) {
+        // Also what the compute users call next to it: culled draws are indirect with a base instance, and the sheet
+        // encoder times its dispatches.
+        return caps.OpenGL43 || caps.GL_ARB_compute_shader && caps.GL_ARB_shader_storage_buffer_object
+                && caps.GL_ARB_shader_image_load_store && caps.GL_ARB_shader_image_size
+                && caps.GL_ARB_shading_language_420pack && caps.GL_ARB_clear_buffer_object
+                && caps.GL_ARB_draw_indirect && caps.GL_ARB_base_instance
+                && (caps.OpenGL33 || caps.GL_ARB_timer_query);
+    }
+
     private static boolean supported(int minBinding, String what) {
-        if (!GL.getCapabilities().OpenGL43) {
+        if (!capable(GL.getCapabilities())) {
             return false;
         }
         int bindings = glGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);

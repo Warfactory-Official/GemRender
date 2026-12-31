@@ -6,12 +6,12 @@ import net.minecraft.client.multiplayer.ClientLevel;
 
 @FunctionalInterface
 public interface ReloadLevelRendererCallback {
-	Event<ReloadLevelRendererCallback> EVENT =
-			EventFactory.createArrayBacked(ReloadLevelRendererCallback.class, callbacks -> level -> {
-				for (ReloadLevelRendererCallback callback : callbacks) {
-					callback.onReloadLevelRenderer(level);
-				}
-			});
+    Event<ReloadLevelRendererCallback> EVENT =
+            EventFactory.createArrayBacked(ReloadLevelRendererCallback.class, callbacks -> level -> {
+                for (ReloadLevelRendererCallback callback : callbacks) {
+                    callback.onReloadLevelRenderer(level);
+                }
+            });
 
-	void onReloadLevelRenderer(ClientLevel level);
+    void onReloadLevelRenderer(ClientLevel level);
 }

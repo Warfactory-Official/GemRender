@@ -88,6 +88,10 @@ abstract class IndirectDrawManagerMixin {
         vertexArray.bindForDraw();
         lightBuffers.bind();
         matrixBuffer.bind();
+        //? if >=1.21.11 {
+        /*// Nothing leaves the main target bound here, and OitFramebuffer.prepare() sets no viewport.
+        MaterialRenderState.setupFrameBuffer();
+        *///?}
 
         oitFramebuffer.prepare();
         oitFramebuffer.depthRange();

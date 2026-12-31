@@ -5,13 +5,13 @@ import dev.engine_room.flywheel.api.visual.EffectVisual;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 
 public class EffectStorage extends Storage<Effect> {
-	@Override
-	protected EffectVisual<?> createRaw(VisualizationContext visualizationContext, Effect obj, float partialTick) {
-		return obj.visualize(visualizationContext, partialTick);
-	}
+    @Override
+    protected EffectVisual<?> createRaw(VisualizationContext visualizationContext, Effect obj, float partialTick) {
+        return obj.visualize(visualizationContext, partialTick);
+    }
 
-	@Override
-	public boolean willAccept(Effect obj) {
-		return true;
-	}
+    @Override
+    public boolean willAccept(Effect obj) {
+        return true;
+    }
 }

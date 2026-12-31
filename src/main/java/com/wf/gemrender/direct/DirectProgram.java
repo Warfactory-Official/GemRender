@@ -5,6 +5,7 @@ import com.wf.gemrender.Ids;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.wf.gemrender.GemRender;
+import com.wf.gemrender.render.ComputeProgram;
 import com.wf.gemrender.light.LightShaders;
 import com.wf.gemrender.render.BoneBuffer;
 import com.wf.gemrender.render.ComputeBindings;
@@ -88,10 +89,16 @@ final class DirectProgram {
         return MULTI;
     }
 
-    /** GL 4.6, vertex-stage SSBOs at {@link ComputeBindings#DIRECT_DRAWS} / {@code DIRECT_RECORDS}, 32 fragment units. */
+    /**
+     * GL 4.6 or its extensions, vertex-stage SSBOs at {@link ComputeBindings#DIRECT_DRAWS} / {@code DIRECT_RECORDS},
+     * 32 fragment units.
+     */
     static boolean multiSupported() {
         GLCapabilities caps = GL.getCapabilities();
-        return caps.OpenGL46 && glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS) >= 32
+        boolean indirect = caps.OpenGL46 || ComputeProgram.capable(caps) && caps.GL_ARB_multi_draw_indirect
+                && caps.GL_ARB_shader_draw_parameters && caps.GL_ARB_copy_image && caps.GL_ARB_texture_storage
+                && (caps.OpenGL33 || caps.GL_ARB_sampler_objects);
+        return indirect && glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS) >= 32
                 && glGetInteger(GL43C.GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) >= 2
                 && glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS) > ComputeBindings.DIRECT_RECORDS;
     }
@@ -246,7 +253,7 @@ final class DirectProgram {
 
     /** Vanilla's fog as the level's entities get it. */
     void fog() {
-        //? if <26.1 {
+        //? if <1.21.11 {
         float[] colour = RenderSystem.getShaderFogColor();
         glUniform4f(fogLoc, RenderSystem.getShaderFogStart(), RenderSystem.getShaderFogEnd(),
                 RenderSystem.getShaderFogShape().getIndex(), 1);

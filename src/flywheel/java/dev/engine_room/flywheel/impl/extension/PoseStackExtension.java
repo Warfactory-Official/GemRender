@@ -1,7 +1,6 @@
 package dev.engine_room.flywheel.impl.extension;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-
 import dev.engine_room.flywheel.lib.transform.PoseTransformStack;
 
 /**
@@ -10,8 +9,8 @@ import dev.engine_room.flywheel.lib.transform.PoseTransformStack;
  * Each PoseStack lazily creates and saves a wrapper instance. This wrapper is cached and reused for all future calls.
  */
 public interface PoseStackExtension {
-	/**
-	 * @return The {@link PoseTransformStack} wrapper for this {@link PoseStack}.
-	 */
-	PoseTransformStack flywheel$transformStack();
+    /**
+     * @return The {@link PoseTransformStack} wrapper for this {@link PoseStack}.
+     */
+    PoseTransformStack flywheel$transformStack();
 }

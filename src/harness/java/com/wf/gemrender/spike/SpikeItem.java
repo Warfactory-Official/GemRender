@@ -1,7 +1,7 @@
 package com.wf.gemrender.spike;
 
 import net.minecraft.world.item.Item;
-//? if <26.1 && !fabric {
+//? if <1.21.11 && !fabric {
 import java.util.function.Consumer;
 
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
@@ -17,7 +17,7 @@ public class SpikeItem extends Item {
 		super(properties);
 	}
 
-	//? if <26.1 && !fabric {
+	//? if <1.21.11 && !fabric {
 	@Override
 	public void initializeClient(Consumer<IClientItemExtensions> consumer) {
 		consumer.accept(new IClientItemExtensions() {

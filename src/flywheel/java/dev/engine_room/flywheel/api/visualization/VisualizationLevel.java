@@ -10,7 +10,11 @@ import net.minecraft.world.level.LevelAccessor;
  * {@link net.minecraft.client.Minecraft#level Minecraft#level} is special cased and will support Flywheel by default.
  */
 public interface VisualizationLevel extends LevelAccessor {
-	default boolean supportsVisualization() {
-		return true;
-	}
+    default boolean supportsVisualization() {
+        return true;
+    }
+
+    default LevelAccessor self() {
+        return this;
+    }
 }

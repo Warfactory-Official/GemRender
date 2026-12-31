@@ -1,7 +1,7 @@
 package com.wf.gemrender.light;
 
 import com.mojang.blaze3d.platform.GlStateManager;
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import com.wf.gemrender.render.GlPrograms;
 import com.wf.gemrender.render.GlState;
 import com.wf.gemrender.render.PassState;
@@ -23,7 +23,7 @@ import net.minecraft.client.Minecraft;
 
 import java.util.Arrays;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import static org.lwjgl.opengl.GL33C.*;
 *///?}
 
@@ -39,7 +39,7 @@ public final class LightGlare {
     private static final float MIN_PX = 1.5f;
     private static final float FLUX = Float.parseFloat(System.getProperty("gemrender.glareFlux", "6000"));
     private static final int SEGMENTS = 12;
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static final PassState STATE = new PassState();
     private static final float[] MATRIX = new float[16];
     private static float[] vertices = new float[16 * SEGMENTS * 3 * 7];
@@ -85,7 +85,7 @@ public final class LightGlare {
     }
 
     /** {@code modelView}: camera rotation only (positions camera-relative). */
-//? if >=26.1 {
+//? if >=1.21.11 {
     /*public static void draw(Matrix4fc modelView, Matrix4fc projection) {
 *///?} else {
     public static void draw(Matrix4f modelView, Matrix4f projection) {
@@ -98,7 +98,7 @@ public final class LightGlare {
         float ux = modelView.m01(), uy = modelView.m11(), uz = modelView.m21();
         float focalPx = projection.m11() * Minecraft.getInstance().getWindow().getHeight() * 0.5f;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
         /*int required = count * SEGMENTS * 3 * 7;
         if (vertices.length < required) {
             vertices = new float[required];
@@ -138,7 +138,7 @@ public final class LightGlare {
                 double a1 = 2.0 * Math.PI * (s + 1) / SEGMENTS;
                 float c0 = (float) Math.cos(a0) * radius, s0 = (float) Math.sin(a0) * radius;
                 float c1 = (float) Math.cos(a1) * radius, s1 = (float) Math.sin(a1) * radius;
-//? if >=26.1 {
+//? if >=1.21.11 {
                 /*cursor = vertex(cursor, x, y, z, r, g, b, a);
                 cursor = vertex(cursor, x + rx * c0 + ux * s0, y + ry * c0 + uy * s0, z + rz * c0 + uz * s0, r, g, b, 0);
                 cursor = vertex(cursor, x + rx * c1 + ux * s1, y + ry * c1 + uy * s1, z + rz * c1 + uz * s1, r, g, b, 0);
@@ -150,7 +150,7 @@ public final class LightGlare {
             }
             drawn++;
         }
-//? if >=26.1 {
+//? if >=1.21.11 {
         /*if (drawn == 0) {
             return;
         }
@@ -213,7 +213,7 @@ public final class LightGlare {
 //?}
     }
 
-    //? if >=1.21 <26.1 {
+    //? if >=1.21 <1.21.11 {
     private static void vertex(BufferBuilder buffer, float x, float y, float z, int r, int g, int b, int a) {
         buffer.addVertex(x, y, z).setColor(r, g, b, a);
     }
@@ -223,7 +223,7 @@ public final class LightGlare {
     }
     *///?}
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static int vertex(int offset, float x, float y, float z, int r, int g, int b, int a) {
         vertices[offset++] = x;
         vertices[offset++] = y;

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "colorwheel",
+  "version": "${version}",
+  "name": "Colorwheel",
+  "description": "Allows you to use Iris Shaders with Flywheel. Built from Colorwheel 26.1/dev and bundled with GemRender.",
+  "authors": ["djefrey"],
+  "contact": {
+    "homepage": "https://djefrey.github.io/colorwheel/",
+    "sources": "https://github.com/djefrey/Colorwheel",
+    "issues": "https://github.com/djefrey/Colorwheel/issues"
+  },
+  "license": "LGPL-3.0-only",
+  "icon": "colorwheel.png",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["dev.djefrey.colorwheel.fabric.ClrwlFabric"],
+    "client": ["dev.djefrey.colorwheel.fabric.client.ClrwlFabricClient"]
+  },
+  "mixins": [
+    "colorwheel.mixins.json",
+    "colorwheel.meshing26.mixins.json",
+    "colorwheel.fabric.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19",
+    "minecraft": "${minecraft_version_range}",
+    "java": ">=${java_version}",
+    "fabric-api": "*"
+  },
+  "recommends": {
+    "flywheel": "^1.0.6"
+  },
+  "suggests": {
+    "iris": ">=1.10.8",
+    "colorwheel_patcher": ">=1.0.0"
+  }
+}

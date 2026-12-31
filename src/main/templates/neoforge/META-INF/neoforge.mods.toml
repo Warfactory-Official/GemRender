@@ -21,12 +21,51 @@ description = '''${mod_description}'''
 # The consequence to know: this jar PROVIDES `flywheel`, it does not bundle it. A real Flywheel in
 # mods/ would be a duplicate mod id and a hard load failure, not the "installed copy wins" that
 # jar-in-jar gives on the versions where Flywheel is published. Only a `flywheel_vendored=true` build
-# emits this block; every version currently nests published Flywheel.
+# emits this block; only 1.21.11 has no published Flywheel to nest.
 [[mods]]
 modId = "flywheel"
 version = "${flywheel_vendored_version}"
 displayName = "Flywheel (vendored)"
-description = '''Engine-Room Flywheel, vendored into GemRender and ported to this Minecraft version. MIT, Jozufozu. See src/flywheel/NOTICE.md for what diverges from upstream.'''
+description = '''Engine-Room Flywheel, vendored into GemRender and ported to this Minecraft version. MIT, Jozufozu. Notice and divergence from upstream: META-INF/NOTICE-flywheel.md in this jar.'''
+<% } %>
+<% if (colorwheel_vendored) { %>
+# Colorwheel built into this jar, like Flywheel. It lets Flywheel instancing draw through Iris shader packs and does
+# nothing without Iris.
+[[mods]]
+modId = "colorwheel"
+version = "${colorwheel_vendored_version}"
+displayName = "Colorwheel (vendored)"
+logoFile = "colorwheel.png"
+authors = "djefrey"
+description = '''Colorwheel by djefrey (LGPL-3.0), backported to this Minecraft version and compiled into GemRender. Notice: META-INF/NOTICE-colorwheel.md in this jar.'''
+
+[[mixins]]
+config = "colorwheel.mixins.json"
+
+[[mixins]]
+config = "colorwheel.vendored.mixins.json"
+
+# Iris is optional: ClrwlPresence turns Colorwheel off without it.
+[[dependencies.colorwheel]]
+modId = "iris"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "flywheel"
+type = "optional"
+versionRange = "[1.0.6-mc1.21.11,2.0)"
+ordering = "BEFORE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "CLIENT"
 <% } %>
 
 
@@ -84,9 +123,6 @@ config = "flywheel.backend.mixins.json"
 
 [[mixins]]
 config = "flywheel.impl.mixins.json"
-
-[[mixins]]
-config = "flywheel.impl.neoforge.mixins.json"
 <% } %>
 
 # --- Required: NeoForge ---
@@ -102,7 +138,7 @@ side = "BOTH"
 [[dependencies.gemrender]]
 modId = "golemcore"
 type = "incompatible"
-reason = "Golem Core before ${golemcore_floor} does not work with this GemRender. Update Golem Core, or use GemRender 0.1.21."
+reason = "Golem Core before ${golemcore_floor} does not work with this GemRender. Update Golem Core<% if (flywheel_dependency) { %>, or use GemRender 0.1.21<% } %>."
 versionRange = "(,${golemcore_floor})"
 ordering = "NONE"
 side = "CLIENT"

@@ -5,11 +5,11 @@ import org.jetbrains.annotations.Range;
 
 @ApiStatus.NonExtendable
 public non-sealed interface MatrixElementType extends ElementType {
-	FloatRepr repr();
+    FloatRepr repr();
 
-	@Range(from = 2, to = 4)
-	int rows();
+    @Range(from = 2L, to = 4L)
+    int rows();
 
-	@Range(from = 2, to = 4)
-	int columns();
+    @Range(from = 2L, to = 4L)
+    int columns();
 }

@@ -3,65 +3,64 @@ package dev.engine_room.flywheel.lib.util;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
-
-import dev.engine_room.flywheel.api.Flywheel;
 import net.minecraft.ResourceLocationException;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
+import dev.engine_room.flywheel.api.Flywheel;
+
 public final class ResourceUtil {
-	private static final SimpleCommandExceptionType ERROR_INVALID = new SimpleCommandExceptionType(Component.translatable("argument.id.invalid"));
+    private static final SimpleCommandExceptionType ERROR_INVALID = new SimpleCommandExceptionType(Component.translatable("argument.id.invalid"));
 
-	private ResourceUtil() {
-	}
+    private ResourceUtil() {
+    }
 
-	public static ResourceLocation rl(String path) {
-		return ResourceLocation.fromNamespaceAndPath(Flywheel.ID, path);
-	}
+    public static ResourceLocation rl(String path) {
+        return ResourceLocation.fromNamespaceAndPath(Flywheel.ID, path);
+    }
 
-	/**
-	 * Same as {@link ResourceLocation#parse(String)}, but defaults to Flywheel namespace.
-	 */
-	public static ResourceLocation parseFlywheelDefault(String location) {
-		String namespace = Flywheel.ID;
-		String path = location;
+    /**
+     * Same as {@link ResourceLocation#parse(String)}, but defaults to Flywheel namespace.
+     */
+    public static ResourceLocation parseFlywheelDefault(String location) {
+        String namespace = Flywheel.ID;
+        String path = location;
+        int i = location.indexOf(58);
+        if (i >= 0) {
+            path = location.substring(i + 1);
+            if (i >= 1) {
+                namespace = location.substring(0, i);
+            }
+        }
 
-		int i = location.indexOf(ResourceLocation.NAMESPACE_SEPARATOR);
-		if (i >= 0) {
-			path = location.substring(i + 1);
-			if (i >= 1) {
-				namespace = location.substring(0, i);
-			}
-		}
+        return ResourceLocation.fromNamespaceAndPath(namespace, path);
+    }
 
-		return ResourceLocation.fromNamespaceAndPath(namespace, path);
-	}
+    /**
+     * Same as {@link ResourceLocation#read(StringReader)}, but defaults to Flywheel namespace.
+     */
+    public static ResourceLocation readFlywheelDefault(StringReader reader) throws CommandSyntaxException {
+        int i = reader.getCursor();
 
-	/**
-	 * Same as {@link ResourceLocation#read(StringReader)}, but defaults to Flywheel namespace.
-	 */
-	public static ResourceLocation readFlywheelDefault(StringReader reader) throws CommandSyntaxException {
-		int i = reader.getCursor();
+        while (reader.canRead() && ResourceLocation.isAllowedInResourceLocation(reader.peek())) {
+            reader.skip();
+        }
 
-		while (reader.canRead() && ResourceLocation.isAllowedInResourceLocation(reader.peek())) {
-		   reader.skip();
-		}
+        String s = reader.getString().substring(i, reader.getCursor());
 
-		String s = reader.getString().substring(i, reader.getCursor());
+        try {
+            return parseFlywheelDefault(s);
+        } catch (ResourceLocationException var4) {
+            reader.setCursor(i);
+            throw ERROR_INVALID.createWithContext(reader);
+        }
+    }
 
-		try {
-		   return parseFlywheelDefault(s);
-		} catch (ResourceLocationException resourcelocationexception) {
-		   reader.setCursor(i);
-		   throw ERROR_INVALID.createWithContext(reader);
-		}
-	}
-
-	/**
-	 * Same as {@link ResourceLocation#toDebugFileName()}, but also removes the file extension.
-	 */
-	public static String toDebugFileNameNoExtension(ResourceLocation resourceLocation) {
-		var stringLoc = resourceLocation.toDebugFileName();
-		return stringLoc.substring(0, stringLoc.lastIndexOf('.'));
-	}
+    /**
+     * Same as {@link ResourceLocation#toDebugFileName()}, but also removes the file extension.
+     */
+    public static String toDebugFileNameNoExtension(ResourceLocation ResourceLocation) {
+        String stringLoc = ResourceLocation.toDebugFileName();
+        return stringLoc.substring(0, stringLoc.lastIndexOf('.'));
+    }
 }

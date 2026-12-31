@@ -150,7 +150,7 @@ final class GuestPrograms {
         GuestBuild.begin(new GuestBuild(stages -> transform(stages, key.pass(), oit), samplers(key.pass(), oit)));
         try {
             AlphaTest alphaTest = new AlphaTest(AlphaTestFunction.GREATER, key.cutoff());
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*ExtendedShader shader = (ExtendedShader) ShaderCreator.create(pipeline, name,
                             net.irisshaders.iris.pipeline.programs.ShaderKey.ENTITIES_CUTOUT, source, role.programId,
                             before, after, alphaTest, IrisVertexFormats.ENTITY, INPUTS,

@@ -11,11 +11,11 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 
-//? if >=26.1 {
-/*import com.mojang.blaze3d.opengl.GlTexture;
-import com.mojang.blaze3d.textures.FilterMode;
+//? if >=1.21.11 {
+/*import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.TextureFormat;
+import com.wf.gemrender.render.Vanilla;
 *///?}
 
 public final class CompressedTexture extends AbstractTexture {
@@ -74,7 +74,7 @@ public final class CompressedTexture extends AbstractTexture {
     /** Never registered. */
     void discard() {
         blocks = null;
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*close();
          *///?} else {
         releaseId();
@@ -82,12 +82,12 @@ public final class CompressedTexture extends AbstractTexture {
     }
 
     private void allocate() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*// Declared RGBA8, stored BC7: GlDevice allocates with glTexImage2D (mutable) => level 0 respecified.
         // Sampling is format-agnostic; nothing copies into or out of this texture.
         texture = RenderSystem.getDevice().createTexture(() -> "gemrender:bc7_atlas", GpuTexture.USAGE_TEXTURE_BINDING,
                 TextureFormat.RGBA8, width, height, 1, 1);
-        GlStateManager._bindTexture(((GlTexture) texture).glId());
+        GlStateManager._bindTexture(Vanilla.textureId(texture));
         storage();
         sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         textureView = RenderSystem.getDevice().createTextureView(texture);
@@ -123,8 +123,8 @@ public final class CompressedTexture extends AbstractTexture {
                 .put(blocks, uploaded, bytes)
                 .flip();
         int y = uploaded / rowBytes * 4;
-        //? if >=26.1 {
-        /*GlStateManager._bindTexture(((GlTexture) texture).glId());
+        //? if >=1.21.11 {
+        /*GlStateManager._bindTexture(Vanilla.textureId(texture));
          *///?} else {
         GlStateManager._bindTexture(getId());
         //?}
@@ -133,7 +133,7 @@ public final class CompressedTexture extends AbstractTexture {
         uploaded += bytes;
     }
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     @Override
     public void load(ResourceManager resourceManager) {
     }

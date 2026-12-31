@@ -1,6 +1,7 @@
 package com.wf.gemrender.spike;
 
 import com.wf.gemrender.Ids;
+import com.wf.gemrender.direct.DirectMaterial;
 import com.wf.gemrender.rope.GemRenderRopeTypes;
 import com.wf.gemrender.rope.RopeInstance;
 import com.wf.gemrender.rope.RopeModels;
@@ -19,9 +20,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class RopeSpikeVisual extends AbstractVisual implements EffectVisual<RopeSpikeEffect> {
-	private static final ResourceLocation TEXTURE =
-			Ids.vanilla("textures/block/chain.png");
-	private static final ResourceLocation SMOKE = Ids.vanilla("textures/misc/white.png");
+	//? if >=1.21.11 {
+	/*private static final ResourceLocation TEXTURE = Ids.vanilla("textures/block/iron_chain.png");
+	*///?} else {
+	private static final ResourceLocation TEXTURE = Ids.vanilla("textures/block/chain.png");
+	//?}
+	private static final ResourceLocation SMOKE = DirectMaterial.WHITE;
 	private static final boolean ABSORBANCE = "absorbance".equals(System.getProperty("gemrender.ropematerial"));
 
 	private final List<RopeInstance> ropes = new ArrayList<>();

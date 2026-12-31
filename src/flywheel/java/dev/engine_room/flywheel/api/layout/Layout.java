@@ -1,34 +1,36 @@
 package dev.engine_room.flywheel.api.layout;
 
-import java.util.List;
-import java.util.Map;
-
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Unmodifiable;
 
+import java.util.List;
+import java.util.Map;
+
 @ApiStatus.NonExtendable
 public interface Layout {
-	int MAX_ELEMENT_NAME_LENGTH = 896;
+    int MAX_ELEMENT_NAME_LENGTH = 896;
 
-	@Unmodifiable
-	List<Element> elements();
+    @Unmodifiable
+    List<Element> elements();
 
-	@Unmodifiable Map<String, Element> asMap();
+    @Unmodifiable
+    Map<String, Element> asMap();
 
-	int byteSize();
+    int byteSize();
 
-	int byteAlignment();
+    int byteAlignment();
 
-	@ApiStatus.NonExtendable
-	interface Element {
-		String name();
+    @ApiStatus.NonExtendable
+    interface Element {
+        String name();
 
-		ElementType type();
+        ElementType type();
 
-		int byteOffset();
+        int byteOffset();
 
-		int paddedByteSize();
+        int paddedByteSize();
 
-		int paddingByteSize();
-	}
+        int paddingByteSize();
+    }
 }
+

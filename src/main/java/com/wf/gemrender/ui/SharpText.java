@@ -1,6 +1,6 @@
 package com.wf.gemrender.ui;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.wf.gemrender.Ids;
 import net.minecraft.client.renderer.RenderPipelines;

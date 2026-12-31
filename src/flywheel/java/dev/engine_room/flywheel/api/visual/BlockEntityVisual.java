@@ -1,10 +1,10 @@
 package dev.engine_room.flywheel.api.visual;
 
-import java.util.function.Consumer;
-
+import dev.engine_room.flywheel.api.instance.Instance;
 import org.jetbrains.annotations.Nullable;
 
-import dev.engine_room.flywheel.api.instance.Instance;
+import java.util.function.Consumer;
+
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
@@ -19,13 +19,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * @param <T> The block entity type.
  */
 public interface BlockEntityVisual<T extends BlockEntity> extends Visual {
-	/**
-	 * Collect all instances that should render with a crumbling overlay
-	 * when the block corresponding to this visual is being broken.
-	 * <br>
-	 * Passing {@code null} to the consumer has no effect.
-	 *
-	 * @param consumer A consumer to provide instances to.
-	 */
-	void collectCrumblingInstances(Consumer<@Nullable Instance> consumer);
+    /**
+     * Collect all instances that should render with a crumbling overlay
+     * when the block corresponding to this visual is being broken.
+     * <br>
+     * Passing {@code null} to the consumer has no effect.
+     *
+     * @param consumer A consumer to provide instances to.
+     */
+    void collectCrumblingInstances(Consumer<@Nullable Instance> consumer);
 }

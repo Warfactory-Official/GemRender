@@ -1,102 +1,159 @@
 package dev.engine_room.flywheel.lib.model;
 
-import java.util.Collection;
-
-import org.joml.Vector3f;
-import org.joml.Vector4f;
-
+import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.model.Mesh;
 import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.api.vertex.VertexList;
+import dev.engine_room.flywheel.lib.material.Materials;
 import dev.engine_room.flywheel.lib.memory.MemoryBlock;
 import dev.engine_room.flywheel.lib.vertex.PosVertexView;
+import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.RenderTypes;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+import java.util.Collection;
 
 public final class ModelUtil {
-	private static final float BOUNDING_SPHERE_EPSILON = 1e-4f;
+    private static final float BOUNDING_SPHERE_EPSILON = 1e-4f;
 
-	// The vanilla RenderType -> Material mapping that used to live here went with the baked-model
-	// interop: it only ever served chunk and item rendering, which this fork does not carry. See
-	// src/flywheel/NOTICE.md.
+    private ModelUtil() {
+    }
 
-	private ModelUtil() {
-	}
+    @Nullable
+    public static Material getMaterial(ChunkSectionLayer chunkRenderType, boolean shaded) {
+        if (chunkRenderType == ChunkSectionLayer.SOLID) {
+            return shaded ? Materials.SOLID_BLOCK : Materials.SOLID_UNSHADED_BLOCK;
+        }
+        if (chunkRenderType == ChunkSectionLayer.CUTOUT) {
+            return shaded ? Materials.CUTOUT_MIPPED_BLOCK : Materials.CUTOUT_MIPPED_UNSHADED_BLOCK;
+        }
+        if (chunkRenderType == ChunkSectionLayer.TRANSLUCENT) {
+            return shaded ? Materials.TRANSLUCENT_BLOCK : Materials.TRANSLUCENT_UNSHADED_BLOCK;
+        }
+        if (chunkRenderType == ChunkSectionLayer.TRIPWIRE) {
+            return shaded ? Materials.TRIPWIRE_BLOCK : Materials.TRIPWIRE_UNSHADED_BLOCK;
+        }
+        return null;
+    }
 
-	public static int computeTotalVertexCount(Iterable<Mesh> meshes) {
-		int vertexCount = 0;
-		for (Mesh mesh : meshes) {
-			vertexCount += mesh.vertexCount();
-		}
-		return vertexCount;
-	}
+    @Nullable
+    public static Material getItemMaterial(RenderType renderType) {
+        if (renderType == RenderTypes.solidMovingBlock()) {
+            return Materials.SOLID_BLOCK;
+        }
+        if (renderType == RenderTypes.cutoutMovingBlock()) {
+            return Materials.CUTOUT_MIPPED_BLOCK;
+        }
+        if (renderType == RenderTypes.translucentMovingBlock()) {
+            return Materials.TRANSLUCENT_BLOCK;
+        }
+        if (renderType == RenderTypes.tripwireMovingBlock()) {
+            return Materials.TRIPWIRE_BLOCK;
+        }
 
-	public static Vector4f computeBoundingSphere(Collection<Model.ConfiguredMesh> meshes) {
-		return computeBoundingSphere(meshes.stream().map(Model.ConfiguredMesh::mesh).toList());
-	}
+        if (renderType == Sheets.cutoutBlockSheet()) {
+            return Materials.CUTOUT_BLOCK;
+        }
 
-	public static Vector4f computeBoundingSphere(Iterable<Mesh> meshes) {
-		int vertexCount = computeTotalVertexCount(meshes);
-		var block = MemoryBlock.malloc((long) vertexCount * PosVertexView.STRIDE);
-		var vertexList = new PosVertexView();
+        if (renderType == Sheets.solidBlockSheet()) {
+            return Materials.SOLID_BLOCK;
+        }
 
-		int baseVertex = 0;
-		for (Mesh mesh : meshes) {
-			vertexList.ptr(block.ptr() + (long) baseVertex * PosVertexView.STRIDE);
-			vertexList.vertexCount(mesh.vertexCount());
-			mesh.write(vertexList);
-			baseVertex += mesh.vertexCount();
-		}
+        if (renderType == Sheets.translucentItemSheet()) {
+            return Materials.TRANSLUCENT_ENTITY;
+        }
 
-		vertexList.ptr(block.ptr());
-		vertexList.vertexCount(vertexCount);
-		var sphere = computeBoundingSphere(vertexList);
+        if (renderType == RenderTypes.glint()) {
+            return Materials.GLINT;
+        }
+        if (renderType == RenderTypes.glintTranslucent()) {
+            return Materials.TRANSLUCENT_GLINT;
+        }
+        if (renderType == RenderTypes.entityGlint()) {
+            return Materials.GLINT_ENTITY;
+        }
+        return null;
+    }
 
-		block.free();
+    public static int computeTotalVertexCount(Iterable<Mesh> meshes) {
+        int vertexCount = 0;
+        for (Mesh mesh : meshes) {
+            vertexCount += mesh.vertexCount();
+        }
+        return vertexCount;
+    }
 
-		return sphere;
-	}
+    public static Vector4f computeBoundingSphere(Collection<Model.ConfiguredMesh> meshes) {
+        return computeBoundingSphere(meshes.stream().map(Model.ConfiguredMesh::mesh).toList());
+    }
 
-	public static Vector4f computeBoundingSphere(VertexList vertexList) {
-		var center = computeCenterOfAABBContaining(vertexList);
+    public static Vector4f computeBoundingSphere(Iterable<Mesh> meshes) {
+        int vertexCount = computeTotalVertexCount(meshes);
+        var block = MemoryBlock.malloc((long) vertexCount * PosVertexView.STRIDE);
+        var vertexList = new PosVertexView();
 
-		var radius = computeMaxDistanceTo(vertexList, center) + BOUNDING_SPHERE_EPSILON;
+        int baseVertex = 0;
+        for (Mesh mesh : meshes) {
+            vertexList.ptr(block.ptr() + (long) baseVertex * PosVertexView.STRIDE);
+            vertexList.vertexCount(mesh.vertexCount());
+            mesh.write(vertexList);
+            baseVertex += mesh.vertexCount();
+        }
 
-		return new Vector4f(center, radius);
-	}
+        vertexList.ptr(block.ptr());
+        vertexList.vertexCount(vertexCount);
+        var sphere = computeBoundingSphere(vertexList);
 
-	private static float computeMaxDistanceTo(VertexList vertexList, Vector3f pos) {
-		float farthestDistanceSquared = -1;
+        block.free();
 
-		for (int i = 0; i < vertexList.vertexCount(); i++) {
-			var distanceSquared = pos.distanceSquared(vertexList.x(i), vertexList.y(i), vertexList.z(i));
+        return sphere;
+    }
 
-			if (distanceSquared > farthestDistanceSquared) {
-				farthestDistanceSquared = distanceSquared;
-			}
-		}
+    public static Vector4f computeBoundingSphere(VertexList vertexList) {
+        var center = computeCenterOfAABBContaining(vertexList);
 
-		return (float) Math.sqrt(farthestDistanceSquared);
-	}
+        var radius = computeMaxDistanceTo(vertexList, center) + BOUNDING_SPHERE_EPSILON;
 
-	private static Vector3f computeCenterOfAABBContaining(VertexList vertexList) {
-		var min = new Vector3f(Float.MAX_VALUE);
-		var max = new Vector3f(Float.MIN_VALUE);
+        return new Vector4f(center, radius);
+    }
 
-		for (int i = 0; i < vertexList.vertexCount(); i++) {
-			float x = vertexList.x(i);
-			float y = vertexList.y(i);
-			float z = vertexList.z(i);
+    private static float computeMaxDistanceTo(VertexList vertexList, Vector3f pos) {
+        float farthestDistanceSquared = -1;
 
-			// JOML's min/max methods don't accept floats :whywheel:
-			min.x = Math.min(min.x, x);
-			min.y = Math.min(min.y, y);
-			min.z = Math.min(min.z, z);
+        for (int i = 0; i < vertexList.vertexCount(); i++) {
+            var distanceSquared = pos.distanceSquared(vertexList.x(i), vertexList.y(i), vertexList.z(i));
 
-			max.x = Math.max(max.x, x);
-			max.y = Math.max(max.y, y);
-			max.z = Math.max(max.z, z);
-		}
+            if (distanceSquared > farthestDistanceSquared) {
+                farthestDistanceSquared = distanceSquared;
+            }
+        }
 
-		return min.add(max)
-				.mul(0.5f);
-	}
+        return (float) Math.sqrt(farthestDistanceSquared);
+    }
+
+    private static Vector3f computeCenterOfAABBContaining(VertexList vertexList) {
+        var min = new Vector3f(Float.MAX_VALUE);
+        var max = new Vector3f(Float.MIN_VALUE);
+
+        for (int i = 0; i < vertexList.vertexCount(); i++) {
+            float x = vertexList.x(i);
+            float y = vertexList.y(i);
+            float z = vertexList.z(i);
+
+            // JOML's min/max methods don't accept floats :whywheel:
+            min.x = Math.min(min.x, x);
+            min.y = Math.min(min.y, y);
+            min.z = Math.min(min.z, z);
+
+            max.x = Math.max(max.x, x);
+            max.y = Math.max(max.y, y);
+            max.z = Math.max(max.z, z);
+        }
+
+        return min.add(max).mul(0.5f);
+    }
 }

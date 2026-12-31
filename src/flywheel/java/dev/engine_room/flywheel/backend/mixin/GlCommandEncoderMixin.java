@@ -8,13 +8,14 @@ import com.mojang.blaze3d.opengl.GlProgram;
 
 import dev.engine_room.flywheel.backend.gl.ProgramCacheOwner;
 
-@Mixin(targets = "com.mojang.blaze3d.opengl.GlCommandEncoder", remap = false)
+@Mixin(targets = "com.mojang.blaze3d.opengl.GlCommandEncoder")
 abstract class GlCommandEncoderMixin implements ProgramCacheOwner {
-	@Shadow
-	private @Nullable GlProgram lastProgram;
+    @Shadow
+    @Nullable
+    private GlProgram lastProgram;
 
-	@Override
-	public void flywheel$invalidateProgram() {
-		this.lastProgram = null;
-	}
+    @Override
+    public void flywheel$invalidateProgram() {
+        lastProgram = null;
+    }
 }

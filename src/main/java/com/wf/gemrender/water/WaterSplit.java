@@ -96,6 +96,11 @@ public final class WaterSplit {
         return CLOUDS && WaterDepthPrepass.CLOUDS_SUPPORTED;
     }
 
+    /** Drops the held stage, whose chunk draws belong to the level it was taken from. */
+    public void forgetLevel() {
+        pendingStage = null;
+    }
+
     public void onAfterEntities(LevelStage stage) {
         oitDrawsLastFrame = oitDrawsThisFrame;
         oitDrawsThisFrame = false;
@@ -105,7 +110,7 @@ public final class WaterSplit {
         pendingLateFront = false;
         cloudFrame = false;
 
-        pendingStage = !modeActive() || !WaterDepthPrepass.SUPPORTED || !oitDrawsLastFrame
+        pendingStage = !modeActive() || !supported() || !oitDrawsLastFrame
                 || !programs.ensureCreated() ? null : stage;
     }
 

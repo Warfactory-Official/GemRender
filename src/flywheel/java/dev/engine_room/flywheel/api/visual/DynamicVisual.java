@@ -1,12 +1,11 @@
 package dev.engine_room.flywheel.api.visual;
 
-import org.jetbrains.annotations.ApiStatus;
-import org.joml.FrustumIntersection;
-
 import dev.engine_room.flywheel.api.instance.Instance;
 import dev.engine_room.flywheel.api.instance.Instancer;
 import dev.engine_room.flywheel.api.task.Plan;
 import net.minecraft.client.Camera;
+import org.jetbrains.annotations.ApiStatus;
+import org.joml.FrustumIntersection;
 
 /**
  * An interface giving {@link Visual}s a hook to have a function called at
@@ -15,29 +14,29 @@ import net.minecraft.client.Camera;
  * parameterization.
  */
 public interface DynamicVisual extends Visual {
-	/**
-	 * Invoked every frame.
-	 * <br>
-	 * The implementation is free to parallelize the invocation of this plan.
-	 * You must ensure proper synchronization if you need to mutate anything outside this visual.
-	 * <br>
-	 * This plan and the one returned by {@link TickableVisual#planTick} will never be invoked simultaneously.
-	 * <br>
-	 * {@link Instancer}/{@link Instance} creation/acquisition is safe here.
-	 */
-	Plan<Context> planFrame();
+    /**
+     * Invoked every frame.
+     * <br>
+     * The implementation is free to parallelize the invocation of this plan.
+     * You must ensure proper synchronization if you need to mutate anything outside this visual.
+     * <br>
+     * This plan and the one returned by {@link TickableVisual#planTick} will never be invoked simultaneously.
+     * <br>
+     * {@link Instancer}/{@link Instance} creation/acquisition is safe here.
+     */
+    Plan<Context> planFrame();
 
-	/**
-	 * The context passed to the frame plan.
-	 */
-	@ApiStatus.NonExtendable
-	interface Context {
-		Camera camera();
+    /**
+     * The context passed to the frame plan.
+     */
+    @ApiStatus.NonExtendable
+    interface Context {
+        Camera camera();
 
-		FrustumIntersection frustum();
+        FrustumIntersection frustum();
 
-		float partialTick();
+        float partialTick();
 
-		DistanceUpdateLimiter limiter();
-	}
+        DistanceUpdateLimiter limiter();
+    }
 }

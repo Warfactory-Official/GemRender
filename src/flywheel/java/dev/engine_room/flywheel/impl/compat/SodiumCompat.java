@@ -13,51 +13,51 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 // Upstream's integration. Sodium's chunk builder never calls SectionCompiler#handleBlockEntity, so this
 // predicate is the only way a block entity in a loaded chunk is visualized.
 public final class SodiumCompat {
-	public static final boolean ACTIVE = CompatMod.SODIUM.isLoaded;
+    public static final boolean ACTIVE = CompatMod.SODIUM.isLoaded;
 
-	static {
-		if (ACTIVE) {
-			FlwImpl.LOGGER.debug("Detected Sodium");
-		}
-	}
+    static {
+        if (ACTIVE) {
+            FlwImpl.LOGGER.debug("Detected Sodium");
+        }
+    }
 
-	private SodiumCompat() {
-	}
+    private SodiumCompat() {
+    }
 
-	@Nullable
-	public static <T extends BlockEntity> Object onSetBlockEntityVisualizer(BlockEntityType<T> type, @Nullable BlockEntityVisualizer<? super T> oldVisualizer, @Nullable BlockEntityVisualizer<? super T> newVisualizer, @Nullable Object predicate) {
-		if (!ACTIVE) {
-			return null;
-		}
+    @Nullable
+    public static <T extends BlockEntity> Object onSetBlockEntityVisualizer(BlockEntityType<T> type, @Nullable BlockEntityVisualizer<? super T> oldVisualizer, @Nullable BlockEntityVisualizer<? super T> newVisualizer, @Nullable Object predicate) {
+        if (!ACTIVE) {
+            return null;
+        }
 
-		if (oldVisualizer == null && newVisualizer != null) {
-			if (predicate != null) {
-				throw new IllegalArgumentException("Sodium predicate must be null when old visualizer is null");
-			}
+        if (oldVisualizer == null && newVisualizer != null) {
+            if (predicate != null) {
+                throw new IllegalArgumentException("Sodium predicate must be null when old visualizer is null");
+            }
 
-			return Internals.addPredicate(type);
-		} else if (oldVisualizer != null && newVisualizer == null) {
-			if (predicate == null) {
-				throw new IllegalArgumentException("Sodium predicate must not be null when old visualizer is not null");
-			}
+            return Internals.addPredicate(type);
+        } else if (oldVisualizer != null && newVisualizer == null) {
+            if (predicate == null) {
+                throw new IllegalArgumentException("Sodium predicate must not be null when old visualizer is not null");
+            }
 
-			Internals.removePredicate(type, predicate);
-			return null;
-		}
+            Internals.removePredicate(type, predicate);
+            return null;
+        }
 
-		return predicate;
-	}
+        return predicate;
+    }
 
-	private static final class Internals {
-		static <T extends BlockEntity> Object addPredicate(BlockEntityType<T> type) {
-			BlockEntityRenderPredicate<T> predicate = (getter, pos, be) -> !VisualizationHelper.tryAddBlockEntity(be);
-			BlockEntityRenderHandler.instance().addRenderPredicate(type, predicate);
-			return predicate;
-		}
+    private static final class Internals {
+        static <T extends BlockEntity> Object addPredicate(BlockEntityType<T> type) {
+            BlockEntityRenderPredicate<T> predicate = (getter, pos, be) -> !VisualizationHelper.tryAddBlockEntity(be);
+            BlockEntityRenderHandler.instance().addRenderPredicate(type, predicate);
+            return predicate;
+        }
 
-		@SuppressWarnings("unchecked")
-		static <T extends BlockEntity> void removePredicate(BlockEntityType<T> type, Object predicate) {
-			BlockEntityRenderHandler.instance().removeRenderPredicate(type, (BlockEntityRenderPredicate<T>) predicate);
-		}
-	}
+        @SuppressWarnings("unchecked")
+        static <T extends BlockEntity> void removePredicate(BlockEntityType<T> type, Object predicate) {
+            BlockEntityRenderHandler.instance().removeRenderPredicate(type, (BlockEntityRenderPredicate<T>) predicate);
+        }
+    }
 }

@@ -4,16 +4,16 @@ import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.NonExtendable
 public interface VisualManager<T> {
-	/**
-	 * Get the number of game objects that are currently being visualized.
-	 *
-	 * @return The visual count.
-	 */
-	int visualCount();
+    /**
+     * Get the number of game objects that are currently being visualized.
+     *
+     * @return The visual count.
+     */
+    int visualCount();
 
-	void queueAdd(T obj);
+    void queueAdd(T obj);
 
-	void queueRemove(T obj);
+    void queueRemove(T obj);
 
-	void queueUpdate(T obj);
+    void queueUpdate(T obj);
 }

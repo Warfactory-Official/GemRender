@@ -160,7 +160,7 @@ public final class ModelTextures {
 
     private static void register(ResourceLocation id, NativeImage image) {
         Runnable work = () -> {
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*DynamicTexture texture = new DynamicTexture(id::toString, image);
              *///?} else {
             DynamicTexture texture = new DynamicTexture(image);

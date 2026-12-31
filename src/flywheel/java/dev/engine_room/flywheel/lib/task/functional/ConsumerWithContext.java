@@ -13,22 +13,22 @@ import java.util.function.Consumer;
  */
 @FunctionalInterface
 public interface ConsumerWithContext<T, C> extends BiConsumer<T, C> {
-	void accept(T t, C context);
+    void accept(T t, C context);
 
-	/**
-	 * A {@link ConsumerWithContext} that ignores the context object.
-	 *
-	 * @param <T> The type to actually consume.
-	 * @param <C> The (ignored) context type.
-	 */
-	@FunctionalInterface
-	interface Ignored<T, C> extends ConsumerWithContext<T, C>, Consumer<T> {
-		@Override
-		void accept(T t);
+    /**
+     * A {@link ConsumerWithContext} that ignores the context object.
+     *
+     * @param <T> The type to actually consume.
+     * @param <C> The (ignored) context type.
+     */
+    @FunctionalInterface
+    interface Ignored<T, C> extends ConsumerWithContext<T, C>, Consumer<T> {
+        @Override
+        void accept(T t);
 
-		@Override
-		default void accept(T t, C ignored) {
-			accept(t);
-		}
-	}
+        @Override
+        default void accept(T t, C ignored) {
+            accept(t);
+        }
+    }
 }

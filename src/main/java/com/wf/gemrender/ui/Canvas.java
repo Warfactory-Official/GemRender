@@ -7,9 +7,9 @@ import com.wf.gemrender.render.GlState;
 import com.wf.gemrender.vector.SvgImage;
 import com.wf.gemrender.vector.SlugData;
 import net.minecraft.client.Minecraft;
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import net.minecraft.client.gui.GlyphSource;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 *///?} else {
 import com.wf.gemrender.mixin.ui.BufferSourceAccessor;
 import net.minecraft.client.gui.GuiGraphics;
@@ -100,8 +100,8 @@ public final class Canvas {
     private float unitsH;
     private int lastWindowW;
     private int lastWindowH;
-    //? if >=26.1 {
-    /*private GuiGraphicsExtractor extractor;
+    //? if >=1.21.11 {
+    /*private GuiGraphics extractor;
     private boolean deferred;
     *///?}
 
@@ -116,7 +116,7 @@ public final class Canvas {
     static void reload() {
         if (shared != null) {
             shared.gl.delete();
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*if (shared.replayFramebuffer != 0) {
                 glDeleteFramebuffers(shared.replayFramebuffer);
                 shared.replayFramebuffer = 0;
@@ -134,13 +134,12 @@ public final class Canvas {
      * holds; anything vanilla draws after {@link #end()} lands on top. An enclosing vanilla scissor is
      * inherited as the root clip.
      *
-     * <p>26.1: the argument is a {@code GuiGraphicsExtractor}. GUI drawing is deferred there, so
-     * recording is CPU only and each {@link #flush()}, {@link #suspend()} and {@link #end()} submits
-     * the recorded batch as one GUI element positioned by overlap like any other; ordering against
-     * vanilla elements follows submission order.
+     * <p>1.21.11+: GUI drawing is deferred, so recording is CPU only and each {@link #flush()},
+     * {@link #suspend()} and {@link #end()} submits the recorded batch as one GUI element positioned by overlap
+     * like any other; ordering against vanilla elements follows submission order.
      */
-    //? if >=26.1 {
-    /*public Canvas begin(GuiGraphicsExtractor graphics) {
+    //? if >=1.21.11 {
+    /*public Canvas begin(GuiGraphics graphics) {
         var window = Minecraft.getInstance().getWindow();
         extractor = graphics;
         deferred = true;
@@ -217,7 +216,7 @@ public final class Canvas {
 
     private Canvas beginFramebuffer(int framebuffer, int pixelWidth, int pixelHeight, float width, float height,
                                     boolean topRowFirst, boolean clear, int clearArgb) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*deferred = false;
         *///?}
         start(framebuffer);
@@ -255,7 +254,7 @@ public final class Canvas {
         active = true;
         suspended = false;
         this.framebuffer = framebuffer;
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*if (!deferred) {
             gl.save(framebuffer != 0);
         }
@@ -305,7 +304,7 @@ public final class Canvas {
         active = false;
         suspended = false;
         framebuffer = 0;
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*deferred = false;
         extractor = null;
         *///?}
@@ -330,7 +329,7 @@ public final class Canvas {
         if (!suspended) {
             return;
         }
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*if (!deferred) {
             gl.save(framebuffer != 0);
         }
@@ -346,7 +345,7 @@ public final class Canvas {
     }
 
     private void release() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*if (deferred) {
             return;
         }
@@ -933,7 +932,7 @@ public final class Canvas {
     }
 
     public static int textureId(ResourceLocation texture) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return com.wf.gemrender.render.Vanilla.textureId(
                 Minecraft.getInstance().getTextureManager().getTexture(texture).getTexture());
         *///?} else {
@@ -1023,7 +1022,7 @@ public final class Canvas {
     }
 
     private float runChars(
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*GlyphSource set,
             *///?} else {
             FontSet set,
@@ -1208,7 +1207,7 @@ public final class Canvas {
             batchCount = 0;
             return;
         }
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*if (deferred) {
             submit();
             return;
@@ -1246,7 +1245,7 @@ public final class Canvas {
     }
 
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private void submit() {
         var pass = CanvasPass.capture(vertices, vertexCount, base, viewportW, viewportH, extractor.guiWidth(),
                 extractor.guiHeight(), batchFirst, batchTextures, batchTextureCount, batchClip, batchCount);
@@ -1314,22 +1313,22 @@ public final class Canvas {
     }
     *///?}
 
-    //? if >=26.1 && fabric {
-    /*private static net.minecraft.client.gui.navigation.ScreenRectangle scissorOf(GuiGraphicsExtractor graphics) {
+    //? if >=1.21.11 && fabric {
+    /*private static net.minecraft.client.gui.navigation.ScreenRectangle scissorOf(GuiGraphics graphics) {
         return graphics.scissorStack.peek();
     }
 
-    private static void submitTo(GuiGraphicsExtractor graphics, CanvasPass pass) {
+    private static void submitTo(GuiGraphics graphics, CanvasPass pass) {
         graphics.guiRenderState.addPicturesInPictureState(pass);
     }
     *///?}
 
-    //? if >=26.1 && neoforge {
-    /*private static net.minecraft.client.gui.navigation.ScreenRectangle scissorOf(GuiGraphicsExtractor graphics) {
+    //? if >=1.21.11 && neoforge {
+    /*private static net.minecraft.client.gui.navigation.ScreenRectangle scissorOf(GuiGraphics graphics) {
         return graphics.peekScissorStack();
     }
 
-    private static void submitTo(GuiGraphicsExtractor graphics, CanvasPass pass) {
+    private static void submitTo(GuiGraphics graphics, CanvasPass pass) {
         graphics.submitPictureInPictureRenderState(pass);
     }
     *///?}

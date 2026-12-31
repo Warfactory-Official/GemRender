@@ -1,6 +1,6 @@
 package com.wf.gemrender.fabric;
 
-//? if lights && <26.1 {
+//? if lights && <1.21.11 {
 import com.wf.gemrender.light.IrTarget;
 import com.wf.gemrender.light.LightCookies;
 import com.wf.gemrender.light.LightGlare;
@@ -28,6 +28,19 @@ public final class LightHooks {
             com.wf.gemrender.render.Vanilla.intoMainTarget(() -> com.wf.gemrender.light.LightGlare.draw(
                     camera.viewRotationMatrix, camera.projectionMatrix));
         });
+    }
+    *///?} elif lights && >=1.21.11 {
+    /*public static void init() {
+        System.setProperty("voxy.auxColour", "true");
+        dev.engine_room.flywheel.api.event.EndClientResourceReloadCallback.EVENT.register(
+                (minecraft, resources, first, error) -> com.wf.gemrender.light.LightCookies.reload());
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.START_MAIN.register(
+                context -> com.wf.gemrender.light.IrTarget.afterSky());
+        // Both matrices are still the level's here; the model-view stack is popped after the frame graph.
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(context ->
+                com.wf.gemrender.render.Vanilla.intoMainTarget(() -> com.wf.gemrender.light.LightGlare.draw(
+                        com.wf.gemrender.render.Vanilla.modelViewMatrix(),
+                        com.wf.gemrender.direct.DirectVanilla.projection())));
     }
     *///?} elif lights {
     public static void init() {

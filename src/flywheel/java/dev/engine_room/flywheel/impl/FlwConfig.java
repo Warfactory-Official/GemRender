@@ -4,15 +4,15 @@ import dev.engine_room.flywheel.api.backend.Backend;
 import dev.engine_room.flywheel.backend.BackendConfig;
 
 public interface FlwConfig {
-	String DEFAULT_BACKEND_STR = "DEFAULT";
+    String DEFAULT_BACKEND_STR = "DEFAULT";
 
-	FlwConfig INSTANCE = FlwImplXplat.INSTANCE.getConfig();
+    FlwConfig INSTANCE = FlwImplXplat.INSTANCE.getConfig();
 
-	Backend backend();
+    Backend backend();
 
-	boolean limitUpdates();
+    boolean limitUpdates();
 
-	int workerThreads();
+    int workerThreads();
 
-	BackendConfig backendConfig();
+    BackendConfig backendConfig();
 }

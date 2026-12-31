@@ -11,7 +11,7 @@ public final class AtlasTexture extends DynamicTexture {
 
     public AtlasTexture(NativeImage sheet, int bands) {
 
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*super(() -> "gemrender:model_atlas", sheet);
          *///?} else {
         super(sheet);

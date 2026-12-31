@@ -7,7 +7,7 @@ public final class Pixels {
     }
 
     public static int get(NativeImage image, int x, int y) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return net.minecraft.util.ARGB.toABGR(image.getPixel(x, y));
          *///?} else {
         return image.getPixelRGBA(x, y);
@@ -15,7 +15,7 @@ public final class Pixels {
     }
 
     public static void set(NativeImage image, int x, int y, int abgr) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*image.setPixelABGR(x, y, abgr);
          *///?} else {
         image.setPixelRGBA(x, y, abgr);

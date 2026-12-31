@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "dev.djefrey.colorwheel.mixin.vendored",
+  "plugin": "dev.djefrey.colorwheel.ClrwlMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "client": [
+    "BakedModelBuffererMixin",
+    "FogRendererMixin",
+    "LightingMixin",
+    "MeshEmitterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

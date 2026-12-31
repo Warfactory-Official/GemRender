@@ -1,7 +1,5 @@
 package dev.engine_room.flywheel.backend.engine;
 
-import java.util.List;
-
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.backend.RenderContext;
 import dev.engine_room.flywheel.api.instance.Instance;
@@ -27,135 +25,137 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
+
 public class EngineImpl implements Engine {
-	private final DrawManager<? extends AbstractInstancer<?>> drawManager;
-	private final int sqrMaxOriginDistance;
-	private final EnvironmentStorage environmentStorage;
-	private final LightStorage lightStorage;
+    private final DrawManager<? extends AbstractInstancer<?>> drawManager;
+    private final int sqrMaxOriginDistance;
+    private final EnvironmentStorage environmentStorage;
+    private final LightStorage lightStorage;
 
-	private BlockPos renderOrigin = BlockPos.ZERO;
+    private BlockPos renderOrigin = BlockPos.ZERO;
 
-	public EngineImpl(LevelAccessor level, DrawManager<? extends AbstractInstancer<?>> drawManager, int maxOriginDistance) {
-		this.drawManager = drawManager;
-		sqrMaxOriginDistance = maxOriginDistance * maxOriginDistance;
-		environmentStorage = new EnvironmentStorage();
-		lightStorage = new LightStorage(level);
-	}
+    public EngineImpl(LevelAccessor level, DrawManager<? extends AbstractInstancer<?>> drawManager, int maxOriginDistance) {
+        this.drawManager = drawManager;
+        sqrMaxOriginDistance = maxOriginDistance * maxOriginDistance;
+        environmentStorage = new EnvironmentStorage();
+        lightStorage = new LightStorage(level);
+    }
 
-	@Override
-	public VisualizationContext createVisualizationContext() {
-		return new VisualizationContextImpl();
-	}
+    @Override
+    public VisualizationContext createVisualizationContext() {
+        return new VisualizationContextImpl();
+    }
 
-	@Override
-	public Plan<RenderContext> createFramePlan() {
-		return drawManager.createFramePlan()
-				.and(lightStorage.createFramePlan());
-	}
+    @Override
+    public Plan<RenderContext> createFramePlan() {
+        return drawManager.createFramePlan().and(lightStorage.createFramePlan());
+    }
 
-	@Override
-	public Vec3i renderOrigin() {
-		return renderOrigin;
-	}
+    @Override
+    public Vec3i renderOrigin() {
+        return renderOrigin;
+    }
 
-	@Override
-	public boolean updateRenderOrigin(Camera camera) {
-		Vec3 cameraPos = camera.position();
-		double dx = renderOrigin.getX() - cameraPos.x;
-		double dy = renderOrigin.getY() - cameraPos.y;
-		double dz = renderOrigin.getZ() - cameraPos.z;
-		double distanceSqr = dx * dx + dy * dy + dz * dz;
+    @Override
+    public boolean updateRenderOrigin(Camera camera) {
+        Vec3 cameraPos = camera.position();
+        double dx = renderOrigin.getX() - cameraPos.x;
+        double dy = renderOrigin.getY() - cameraPos.y;
+        double dz = renderOrigin.getZ() - cameraPos.z;
+        double distanceSqr = dx * dx + dy * dy + dz * dz;
 
-		if (distanceSqr <= sqrMaxOriginDistance) {
-			return false;
-		}
+        if (distanceSqr <= sqrMaxOriginDistance) {
+            return false;
+        }
 
-		renderOrigin = BlockPos.containing(cameraPos);
-		drawManager.onRenderOriginChanged();
-		return true;
-	}
+        renderOrigin = BlockPos.containing(cameraPos);
+        drawManager.onRenderOriginChanged();
+        return true;
+    }
 
-	@Override
-	public void lightSections(LongSet sections) {
-		lightStorage.sections(sections);
-	}
+    @Override
+    public void lightSections(LongSet sections) {
+        lightStorage.sections(sections);
+    }
 
-	@Override
-	public void onLightUpdate(SectionPos sectionPos, LightLayer layer) {
-		lightStorage.onLightUpdate(sectionPos.asLong());
-	}
+    @Override
+    public void onLightUpdate(SectionPos sectionPos, LightLayer layer) {
+        lightStorage.onLightUpdate(sectionPos.asLong());
+    }
 
-	@Override
-	public void render(RenderContext context) {
-		try (var state = GlStateTracker.getRestoreState()) {
-			Uniforms.update(context);
-			environmentStorage.flush();
-			drawManager.render(lightStorage, environmentStorage);
-		} catch (Exception e) {
-			FlwBackend.LOGGER.error("Falling back", e);
-			triggerFallback();
-		}
-	}
+    @Override
+    public void render(RenderContext context) {
+        try (var state = GlStateTracker.getRestoreState()) {
+            // Process the render queue for font updates
+            Uniforms.update(context);
+            environmentStorage.flush();
+            drawManager.render(lightStorage, environmentStorage);
+        } catch (Exception e) {
+            FlwBackend.LOGGER.error("Falling back", e);
+            triggerFallback();
+        }
+    }
 
-	@Override
-	public void renderCrumbling(RenderContext context, List<CrumblingBlock> crumblingBlocks) {
-		try (var state = GlStateTracker.getRestoreState()) {
-			drawManager.renderCrumbling(crumblingBlocks);
-		} catch (Exception e) {
-			FlwBackend.LOGGER.error("Falling back", e);
-			triggerFallback();
-		}
-	}
+    @Override
+    public void renderCrumbling(RenderContext context, List<CrumblingBlock> crumblingBlocks) {
+        try (var state = GlStateTracker.getRestoreState()) {
+            drawManager.renderCrumbling(crumblingBlocks);
+        } catch (Exception e) {
+            FlwBackend.LOGGER.error("Falling back", e);
+            triggerFallback();
+        }
+    }
 
-	@Override
-	public void delete() {
-		drawManager.delete();
-		lightStorage.delete();
-		environmentStorage.delete();
-	}
+    @Override
+    public void delete() {
+        drawManager.delete();
+        lightStorage.delete();
+        environmentStorage.delete();
+    }
 
-	private void triggerFallback() {
-		drawManager.triggerFallback();
-	}
+    private void triggerFallback() {
+        drawManager.triggerFallback();
+    }
 
-	public <I extends Instance> Instancer<I> instancer(Environment environment, InstanceType<I> type, Model model, int bias) {
-		return drawManager.getInstancer(environment, type, model, bias);
-	}
+    public <I extends Instance> Instancer<I> instancer(Environment environment, InstanceType<I> type, Model model, int bias) {
+        return drawManager.getInstancer(environment, type, model, bias);
+    }
 
-	public EnvironmentStorage environmentStorage() {
-		return environmentStorage;
-	}
+    public DrawManager<? extends AbstractInstancer<?>> drawManager() {
+        return drawManager;
+    }
 
-	public LightStorage lightStorage() {
-		return lightStorage;
-	}
+    public EnvironmentStorage environmentStorage() {
+        return environmentStorage;
+    }
 
-	public DrawManager<? extends AbstractInstancer<?>> drawManager() {
-		return drawManager;
-	}
+    public LightStorage lightStorage() {
+        return lightStorage;
+    }
 
-	private class VisualizationContextImpl implements VisualizationContext {
-		private final InstancerProviderImpl instancerProvider;
+    private class VisualizationContextImpl implements VisualizationContext {
+        private final InstancerProviderImpl instancerProvider;
 
-		public VisualizationContextImpl() {
-			instancerProvider = new InstancerProviderImpl(EngineImpl.this);
-		}
+        public VisualizationContextImpl() {
+            instancerProvider = new InstancerProviderImpl(EngineImpl.this);
+        }
 
-		@Override
-		public InstancerProvider instancerProvider() {
-			return instancerProvider;
-		}
+        @Override
+        public InstancerProvider instancerProvider() {
+            return instancerProvider;
+        }
 
-		@Override
-		public Vec3i renderOrigin() {
-			return EngineImpl.this.renderOrigin();
-		}
+        @Override
+        public Vec3i renderOrigin() {
+            return EngineImpl.this.renderOrigin();
+        }
 
-		@Override
-		public VisualEmbedding createEmbedding(Vec3i renderOrigin) {
-			var out = new EmbeddedEnvironment(EngineImpl.this, renderOrigin);
-			environmentStorage.track(out);
-			return out;
-		}
-	}
+        @Override
+        public VisualEmbedding createEmbedding(Vec3i renderOrigin) {
+            var out = new EmbeddedEnvironment(EngineImpl.this, renderOrigin);
+            environmentStorage.track(out);
+            return out;
+        }
+    }
 }

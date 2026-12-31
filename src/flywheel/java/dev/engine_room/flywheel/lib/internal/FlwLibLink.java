@@ -1,32 +1,34 @@
 package dev.engine_room.flywheel.lib.internal;
 
-import java.util.Map;
-
-import org.slf4j.Logger;
-
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-
-import dev.engine_room.flywheel.api.internal.DependencyInjection;
+import dev.engine_room.flywheel.impl.FlwLibLinkImpl;
 import dev.engine_room.flywheel.lib.transform.PoseTransformStack;
+import org.slf4j.Logger;
+
+import java.util.List;
+import java.util.Map;
+
 import net.minecraft.client.model.geom.ModelPart;
 
 public interface FlwLibLink {
-	FlwLibLink INSTANCE = DependencyInjection.load(FlwLibLink.class, "dev.engine_room.flywheel.impl.FlwLibLinkImpl");
+    FlwLibLink INSTANCE = new FlwLibLinkImpl();
 
-	Logger getLogger();
+    Logger getLogger();
 
-	PoseTransformStack getPoseTransformStackOf(PoseStack stack);
+    PoseTransformStack getPoseTransformStackOf(PoseStack stack);
 
-	Map<String, ModelPart> getModelPartChildren(ModelPart part);
+    Map<String, ModelPart> getModelPartChildren(ModelPart part);
 
-	void compileModelPart(ModelPart part, PoseStack.Pose pose, VertexConsumer consumer, int light, int overlay, int color);
+    void compileModelPart(ModelPart part, PoseStack.Pose pose, VertexConsumer consumer, int light, int overlay, int color);
 
-	boolean isIrisLoaded();
+    List<PoseStack.Pose> getPoseStack(PoseStack stack);
 
-	boolean isOptifineInstalled();
+    boolean isIrisLoaded();
 
-	boolean isShaderPackInUse();
+    boolean isOptifineInstalled();
 
-	boolean isRenderingShadowPass();
+    boolean isShaderPackInUse();
+
+    boolean isRenderingShadowPass();
 }

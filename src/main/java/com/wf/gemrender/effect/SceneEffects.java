@@ -39,7 +39,7 @@ public final class SceneEffects {
                 || !Float.isFinite(grade) || !Float.isFinite(whiteout)) {
             throw new IllegalArgumentException("Scene effect parameters must be finite");
         }
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().position();
         *///?} else {
         Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();

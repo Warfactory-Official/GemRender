@@ -5,8 +5,8 @@ import org.jetbrains.annotations.Range;
 
 @ApiStatus.NonExtendable
 public non-sealed interface ArrayElementType extends ElementType {
-	ElementType innerType();
+    ElementType innerType();
 
-	@Range(from = 1, to = 256)
-	int length();
+    @Range(from = 1L, to = 256L)
+    int length();
 }

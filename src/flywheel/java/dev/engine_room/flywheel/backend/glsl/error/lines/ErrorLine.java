@@ -1,23 +1,23 @@
 package dev.engine_room.flywheel.backend.glsl.error.lines;
 
 public interface ErrorLine {
-	default int neededMargin() {
-		return left().length();
-	}
+    default int neededMargin() {
+        return this.left().length();
+    }
 
-	default Divider divider() {
-		return Divider.BAR;
-	}
+    default Divider divider() {
+        return Divider.BAR;
+    }
 
-	default String build() {
-		return left() + divider() + right();
-	}
+    default String build() {
+        return left() + divider() + right();
+    }
 
-	default String left() {
-		return "";
-	}
+    default String left() {
+        return "";
+    }
 
-	default String right() {
-		return "";
-	}
+    default String right() {
+        return "";
+    }
 }

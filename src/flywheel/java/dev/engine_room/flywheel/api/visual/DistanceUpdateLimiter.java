@@ -7,11 +7,11 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.NonExtendable
 public interface DistanceUpdateLimiter {
-	/**
-	 * Check to see if an object at the given position relative to the camera should be updated.
-	 *
-	 * @param distanceSquared The distance squared from the camera to the object.
-	 * @return {@code true} if the object should be updated, {@code false} otherwise.
-	 */
-	boolean shouldUpdate(double distanceSquared);
+    /**
+     * Check to see if an object at the given position relative to the camera should be updated.
+     *
+     * @param distanceSquared The distance squared from the camera to the object.
+     * @return {@code true} if the object should be updated, {@code false} otherwise.
+     */
+    boolean shouldUpdate(double distanceSquared);
 }

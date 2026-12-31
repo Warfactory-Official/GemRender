@@ -64,6 +64,9 @@ final class WaterSplitPrograms {
     private int depthCopySecondLoc;
     private int depthCopyTwoSourcesLoc;
     private int depthFillProgram;
+    //? if >=26.1 {
+    /*private int depthNearerProgram;
+    *///?}
     private int splitDepthProgram;
     private int splitDepthZNearLoc;
     private int splitDepthZFarLoc;
@@ -132,6 +135,13 @@ final class WaterSplitPrograms {
             depthFillProgram = GlPrograms.link("depth_fill",
                     VERSION + GlPrograms.resource(MOD, "shaders/depth_fill.vert"),
                     VERSION + GlPrograms.resource(MOD, "shaders/depth_fill.frag"));
+
+            //? if >=26.1 {
+            /*depthNearerProgram = GlPrograms.link("depth_nearer",
+                    vert, VERSION + GlPrograms.resource(MOD, "shaders/depth_nearer.frag"));
+            GlStateManager._glUseProgram(depthNearerProgram);
+            glUniform1i(glGetUniformLocation(depthNearerProgram, "_gr_merged"), 1);
+            *///?}
 
             bindSamplers(behindProgram);
             behindZNearLoc = glGetUniformLocation(behindProgram, "_gr_znear");
@@ -208,6 +218,22 @@ final class WaterSplitPrograms {
             GlStateManager._glUseProgram(previousProgram);
         }
     }
+
+    //? if >=26.1 {
+    /*void drawNearerDepth(int scene, int merged) {
+        int previousProgram = glGetInteger(GL_CURRENT_PROGRAM);
+        try {
+            GlStateManager._glUseProgram(depthNearerProgram);
+            bind2d(0, scene);
+            bind2d(1, merged);
+            drawFullscreen();
+            unbind(1);
+            unbind(0);
+        } finally {
+            GlStateManager._glUseProgram(previousProgram);
+        }
+    }
+    *///?}
 
     /** Depth 0 wherever the stencil test passes. */
     void drawDepthFill() {

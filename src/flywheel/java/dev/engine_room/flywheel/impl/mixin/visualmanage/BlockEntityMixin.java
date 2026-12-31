@@ -13,17 +13,17 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 @Mixin(BlockEntity.class)
 abstract class BlockEntityMixin {
-	@Shadow
-	@Nullable
-	protected Level level;
+    @Shadow
+    @Nullable
+    protected Level level;
 
-	@Inject(method = "setRemoved()V", at = @At("TAIL"))
-	private void flywheel$removeVisual(CallbackInfo ci) {
-		VisualizationManager manager = VisualizationManager.get(level);
-		if (manager == null) {
-			return;
-		}
+    @Inject(method = "setRemoved()V", at = @At("TAIL"))
+    private void flywheel$removeVisual(CallbackInfo ci) {
+        VisualizationManager manager = VisualizationManager.get(level);
+        if (manager == null) {
+            return;
+        }
 
-		manager.blockEntities().queueRemove((BlockEntity) (Object) this);
-	}
+        manager.blockEntities().queueRemove((BlockEntity) (Object) this);
+    }
 }

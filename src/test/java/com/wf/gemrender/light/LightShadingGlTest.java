@@ -723,6 +723,11 @@ class LightShadingGlTest {
 
 	private static final Set<String> VANILLA = Set.of("core/terrain", "core/block", "core/entity", "core/item",
 			"core/particle");
+	*///?} elif >=1.21.11 {
+	/*private static final boolean LEGACY_UNIFORMS = false;
+
+	private static final Set<String> VANILLA = Set.of("core/terrain", "core/block", "core/entity",
+			"core/rendertype_entity_decal", "core/rendertype_item_entity_translucent_cull", "core/particle");
 	*///?} else {
 	private static final boolean LEGACY_UNIFORMS = true;
 

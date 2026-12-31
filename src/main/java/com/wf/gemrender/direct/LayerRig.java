@@ -1,6 +1,6 @@
 package com.wf.gemrender.direct;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.gltf.GemRenderGltfModel;

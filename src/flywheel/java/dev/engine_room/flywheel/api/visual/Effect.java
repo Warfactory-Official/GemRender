@@ -9,13 +9,13 @@ import net.minecraft.world.level.LevelAccessor;
  * without any built in support for networking.
  */
 public interface Effect {
-	LevelAccessor level();
+    LevelAccessor level();
 
-	/**
-	 * Create a visual that will be keyed by this effect object.
-	 *
-	 * @param ctx The visualization context.
-	 * @return An arbitrary EffectVisual.
-	 */
-	EffectVisual<?> visualize(VisualizationContext ctx, float partialTick);
+    /**
+     * Create a visual that will be keyed by this effect object.
+     *
+     * @param ctx The visualization context.
+     * @return An arbitrary EffectVisual.
+     */
+    EffectVisual<?> visualize(VisualizationContext ctx, float partialTick);
 }

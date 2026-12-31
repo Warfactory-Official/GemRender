@@ -12,26 +12,28 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 
 @Mixin(BlockEntityType.class)
 abstract class BlockEntityTypeMixin<T extends BlockEntity> implements BlockEntityTypeExtension<T> {
-	@Unique
-	@Nullable
-	private BlockEntityVisualizer<? super T> flywheel$visualizer;
+    @Unique
+    @Nullable
+    private BlockEntityVisualizer<? super T> flywheel$visualizer;
 
-	@Unique
-	@Nullable
-	private Object flywheel$sodiumPredicate;
+    @Unique
+    @Nullable
+    private Object flywheel$sodiumPredicate;
 
-	@Override
-	@Nullable
-	public BlockEntityVisualizer<? super T> flywheel$getVisualizer() {
-		return flywheel$visualizer;
-	}
+    @Override
+    @Nullable
+    public BlockEntityVisualizer<? super T> flywheel$getVisualizer() {
+        return flywheel$visualizer;
+    }
 
-	@Override
-	public void flywheel$setVisualizer(@Nullable BlockEntityVisualizer<? super T> visualizer) {
-		if (SodiumCompat.ACTIVE) {
-			flywheel$sodiumPredicate = SodiumCompat.onSetBlockEntityVisualizer((BlockEntityType<T>) (Object) this, flywheel$visualizer, visualizer, flywheel$sodiumPredicate);
-		}
+    @Override
+    @SuppressWarnings("unchecked")
+    public void flywheel$setVisualizer(@Nullable BlockEntityVisualizer<? super T> visualizer) {
+        if (SodiumCompat.ACTIVE) {
+            flywheel$sodiumPredicate = SodiumCompat.onSetBlockEntityVisualizer((BlockEntityType<T>) (Object) this, flywheel$visualizer,
+                    visualizer, flywheel$sodiumPredicate);
+        }
 
-		flywheel$visualizer = visualizer;
-	}
+        flywheel$visualizer = visualizer;
+    }
 }

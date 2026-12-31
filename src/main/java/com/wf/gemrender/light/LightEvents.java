@@ -38,6 +38,26 @@ public final class LightEvents {
             LightShafts.draw(event.getModelViewMatrix(), event.getLevelRenderState().cameraRenderState.projectionMatrix);
         });
     }
+    *///?} elif >=1.21.11 {
+    /*@SubscribeEvent
+    public static void onEndClientResourceReload(
+            net.neoforged.neoforge.client.event.ClientResourceLoadFinishedEvent event) {
+        LightCookies.reload();
+    }
+
+    @SubscribeEvent
+    public static void onAfterSky(RenderLevelStageEvent.AfterSky event) {
+        IrTarget.afterSky();
+    }
+
+    @SubscribeEvent
+    public static void onAfterLevel(RenderLevelStageEvent.AfterLevel event) {
+        com.wf.gemrender.render.Vanilla.intoMainTarget(() -> {
+            // Still the level's projection: GameRenderer replaces it for the hand after this event.
+            LightGlare.draw(event.getModelViewMatrix(), com.wf.gemrender.direct.DirectVanilla.projection());
+            LightShafts.draw(event.getModelViewMatrix(), com.wf.gemrender.direct.DirectVanilla.projection());
+        });
+    }
     *///?} else {
     @SubscribeEvent
     public static void onEndClientResourceReload(

@@ -4,9 +4,9 @@ import dev.engine_room.flywheel.backend.compile.ContextShader;
 import dev.engine_room.flywheel.backend.gl.shader.GlProgram;
 
 public interface Environment {
-	ContextShader contextShader();
+    ContextShader contextShader();
 
-	void setupDraw(GlProgram drawProgram);
+    void setupDraw(GlProgram drawProgram);
 
-	int matrixIndex();
+    int matrixIndex();
 }

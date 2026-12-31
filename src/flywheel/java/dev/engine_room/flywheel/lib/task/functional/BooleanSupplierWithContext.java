@@ -10,26 +10,26 @@ import java.util.function.Predicate;
  */
 @FunctionalInterface
 public interface BooleanSupplierWithContext<C> extends Predicate<C> {
-	boolean getAsBoolean(C context);
+    boolean getAsBoolean(C context);
 
-	@Override
-	default boolean test(C c) {
-		return getAsBoolean(c);
-	}
+    @Override
+    default boolean test(C c) {
+        return getAsBoolean(c);
+    }
 
-	/**
-	 * A {@link BooleanSupplierWithContext} that ignores the context object.
-	 *
-	 * @param <C> The (ignored) context type.
-	 */
-	@FunctionalInterface
-	interface Ignored<C> extends BooleanSupplierWithContext<C>, BooleanSupplier {
-		@Override
-		boolean getAsBoolean();
+    /**
+     * A {@link BooleanSupplierWithContext} that ignores the context object.
+     *
+     * @param <C> The (ignored) context type.
+     */
+    @FunctionalInterface
+    interface Ignored<C> extends BooleanSupplierWithContext<C>, BooleanSupplier {
+        @Override
+        boolean getAsBoolean();
 
-		@Override
-		default boolean getAsBoolean(C ignored) {
-			return getAsBoolean();
-		}
-	}
+        @Override
+        default boolean getAsBoolean(C ignored) {
+            return getAsBoolean();
+        }
+    }
 }

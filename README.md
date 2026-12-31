@@ -42,7 +42,7 @@ dependencies {
 Required client dependency of a mod drawing through it: declare it in `neoforge.mods.toml` / `mods.toml` /
 `fabric.mod.json`. Server-side posing (no meshes, any side): `GltfSkeletonReader.read` -> `GltfSkeleton` (layout +
 clips, same binding as the import); `GltfPose` / `AnimationBlend` on it. `extras.resourceLocation` buffers there need
-its resolver (no client resource manager). Same public API on every target except two 26.1 seams:
+its resolver (no client resource manager). Same public API on every target except two seams on 1.21.11 and 26.1:
 
 - Item renderer claimed in **model JSON** (`"type": "minecraft:special"` naming `gemrender:model`), not
   `IClientItemExtensions`. `GemRenderItemRenderer.register(id, renderer)` unchanged.
@@ -53,21 +53,25 @@ its resolver (no client resource manager). Same public API on every target excep
 `main` builds and publishes Minecraft **26.1 and earlier** with Stonecutter. The `vulkan` branch and
 sibling `GemRender-Vulkan` worktree own **26.2+**, with Tenon and OpenGL/Vulkan rendering.
 
-| | 1.21.1 NeoForge | 1.21.1 Fabric | 1.20.1 Forge | 1.20.1 Fabric | 26.1.2 NeoForge | 26.1.2 Fabric |
-|---|---|---|---|---|---|---|
-| Loader | NeoForge 21.1.248 | Loader 0.19.3, API 0.116.15 | Forge 47.4.23 | Loader 0.19.3, API 0.92.2 | NeoForge 26.1.2.126 | Loader 0.19.5, API 0.155.3 |
-| Java | 21 | 21 | 17 | 17 | 25 | 25 |
-| Flywheel | 1.0.6, bundled | 1.0.6, bundled | 1.0.6, bundled | 1.0.6-281, bundled | 1.0.7-mc26.1, bundled | 1.0.7-mc26.1, bundled |
-| Iris shader packs | yes | yes | Colorwheel + Oculus | yes (Colorwheel) | yes; Flywheel models: Colorwheel 26.1 (unreleased) | yes; Flywheel models: Colorwheel 26.1 (unreleased) |
-| Lights | yes | yes | yes | yes | yes | yes |
-| Terrain transparency | GemRender split | GemRender split | GemRender split | GemRender split | opt-in split | opt-in split |
+| | 1.21.1 NeoForge | 1.21.1 Fabric | 1.20.1 Forge | 1.20.1 Fabric | 1.21.11 NeoForge | 1.21.11 Fabric | 26.1.2 NeoForge | 26.1.2 Fabric |
+|---|---|---|---|---|---|---|---|---|
+| Loader | NeoForge 21.1.248 | Loader 0.19.3, API 0.116.15 | Forge 47.4.23 | Loader 0.19.3, API 0.92.2 | NeoForge 21.11.48 | Loader 0.20.1, API 0.141.6 | NeoForge 26.1.2.126 | Loader 0.19.5, API 0.155.3 |
+| Java | 21 | 21 | 17 | 17 | 21 | 21 | 25 | 25 |
+| Flywheel | 1.0.6, bundled | 1.0.6, bundled | 1.0.6, bundled | 1.0.6-281, bundled | 1.0.6, built in | 1.0.6, built in | 1.0.7-mc26.1, bundled | 1.0.7-mc26.1, bundled |
+| Iris shader packs | yes | yes | Colorwheel + Oculus | yes (Colorwheel) | yes (Colorwheel, built in) | yes (Colorwheel, built in) | yes (Colorwheel, bundled) | yes (Colorwheel, bundled) |
+| Lights | yes | yes | yes | yes | yes | yes | yes | yes |
+| Terrain transparency | GemRender split | GemRender split | GemRender split | GemRender split | GemRender split | GemRender split | opt-in split | opt-in split |
 
-- Bundled Flywheel: Create nests the same coordinate => one copy; a Flywheel in `mods/` displaces it.
-- 26.1: upstream Flywheel 1.0.7-mc26.1, bundled like the older versions (NeoForge 26.1.2.126+). Under an Iris pack
-  its backends stand down unless Colorwheel's 26.1 build is installed. `src/flywheel` (the earlier 26.1 fork) is no
-  longer built (`flywheel_vendored=false`).
-- 26.1 water split: on => OIT composited on the wrong side of water. `-Dgemrender.watersplit=force` /
-  `-Dgemrender.cloudsplit=force` to enable.
+- Bundled Flywheel: Create nests the same coordinate => one copy; a Flywheel in `mods/` displaces it. Not on 1.21.11.
+- 1.21.11: no Flywheel is published; `src/flywheel` (Create Fly's port, [NOTICE.md](src/flywheel/NOTICE.md)) is built
+  into the jar, which provides `flywheel` 1.0.6-mc1.21.11 itself. A second Flywheel in `mods/` is a duplicate mod id on
+  NeoForge and is ignored on Fabric.
+- 26.1: upstream Flywheel 1.0.7-mc26.1, bundled like the older versions (NeoForge 26.1.2.126+).
+- Colorwheel 1.3.3 on 1.21.11 and 26.1: `src/colorwheel` ([NOTICE.md](src/colorwheel/NOTICE.md)), Iris 1.10.8+. 1.21.11 builds
+  it into the jar (a second Colorwheel is a duplicate mod id on NeoForge); 26.1 nests it, so an installed or newer one
+  wins. It is off without Iris, with Iris Flywheel Compat, or with `-Dgemrender.colorwheel=false`.
+- 26.1 water split: on => OIT composited on the wrong side of water. `-Dgemrender.watersplit=force` to enable. No
+  cloud split there.
 - OpenGL: Flywheel's 3.3 floor; 4.2 for BC7 only.
 - Iris optional; its package is entered only after a `ModList` check.
 - `org.lwjgl:lwjgl-ktx` jar-in-jar'd (struct classes + natives), called through LWJGL's libffi: works on 1.20.1's LWJGL 3.3.1.
@@ -86,7 +90,7 @@ sibling `GemRender-Vulkan` worktree own **26.2+**, with Tenon and OpenGL/Vulkan 
 Root `runClient` launches every target; use `client` or the `:<target>:` form.
 
 Releasing: push a tag matching `mod_version` (`git tag -a v0.1.18 -m "notes"`, `-beta.1` / `-alpha.1` for those types).
-`main` releases build only the six targets below 26.2 and upload to Modrinth and CurseForge (`gradle/publish.gradle`,
+`main` releases build only the eight targets below 26.2 and upload to Modrinth and CurseForge (`gradle/publish.gradle`,
 secrets `MODRINTH_TOKEN`, `CURSEFORGE_TOKEN`). Locally: `./gradlew publishAllMods -Ppublish.dryRun=true`.
 Create the release tag on the branch owning its Minecraft targets; each tagged commit uses that branch's release workflow.
 `publishAll` publishes Maven snapshots for every configured main target.
@@ -97,8 +101,8 @@ Create the release tag on the branch owning its Minecraft targets; each tagged c
 |---|---|
 | `src/main` | the mod, shared by all targets (Stonecutter) |
 | `src/test`, `src/ktxTest` | unit tests; GPU tests tagged `gl` |
-| `src/flywheel` | vendored Flywheel, 26.1 only |
-| `src/flywheelFabric` | its Fabric platform layer, 26.1 Fabric only |
+| `src/flywheel` | vendored Flywheel, 1.21.11 only |
+| `src/flywheelFabric` | its Fabric platform layer, 1.21.11 Fabric only |
 | `src/harness`, `src/bench` | dev spike, cross-framework benchmark |
 | `versions/<target>` | per-target properties and build output |
 
