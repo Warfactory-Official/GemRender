@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - Minecraft 1.21.11 on NeoForge and Fabric. Flywheel has no 1.21.11 release, so Create Fly's port is built into the jar
   as `flywheel` 1.0.6-mc1.21.11 (MIT notice in `META-INF/NOTICE-flywheel.md`). Water and clouds sort against
