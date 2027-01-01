@@ -1,26 +1,25 @@
 package dev.engine_room.flywheel.api.backend;
 
-import org.joml.Matrix4fc;
-
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
+import org.joml.Matrix4fc;
 
 public interface RenderContext {
-	LevelRenderer renderer();
+    LevelRenderer renderer();
 
-	ClientLevel level();
+    ClientLevel level();
 
-	RenderBuffers buffers();
+    RenderBuffers buffers();
 
-	Matrix4fc modelView();
+    Matrix4fc modelView();
 
-	Matrix4fc projection();
+    Matrix4fc projection();
 
-	Matrix4fc viewProjection();
+    Matrix4fc viewProjection();
 
-	Camera camera();
+    Camera camera();
 
-	float partialTick();
+    float partialTick();
 }

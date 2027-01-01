@@ -12,13 +12,13 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import net.minecraftforge.registries.RegisterEvent;
 *///?}
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import com.wf.gemrender.direct.GemRenderItemRenderer;
 
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 *///?}
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*@EventBusSubscriber(modid = GemRender.MOD_ID)
 *///?} else {
 @EventBusSubscriber(modid = GemRender.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
@@ -34,7 +34,7 @@ public final class SpikeItemEvents {
 				helper -> helper.register(SpikeItems.SPIKE, SpikeItems.create()));
 	}
 
-	//? if >=26.1 {
+	//? if >=1.21.11 {
 	
 	/*@SubscribeEvent
 	public static void onClientSetup(FMLClientSetupEvent event) {

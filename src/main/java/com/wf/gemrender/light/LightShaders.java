@@ -41,6 +41,10 @@ public final class LightShaders {
     //? if >=26.1 {
     /*private static final Set<String> VANILLA = Set.of("core/terrain", "core/block", "core/entity", "core/item",
             "core/particle");
+    *///?} elif >=1.21.11 {
+    /*// No core/item yet: items draw with core/entity and this.
+    private static final Set<String> VANILLA = Set.of("core/terrain", "core/block", "core/entity",
+            "core/rendertype_entity_decal", "core/rendertype_item_entity_translucent_cull", "core/particle");
     *///?} else {
     private static final Set<String> VANILLA = Set.of("rendertype_solid", "rendertype_cutout_mipped",
             "rendertype_cutout", "rendertype_translucent", "rendertype_tripwire", "rendertype_entity_solid",
@@ -51,7 +55,7 @@ public final class LightShaders {
     //?}
 
     /** Block formats without a Normal attribute: facing from position derivatives, as on Sodium. */
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static final Set<String> FACE_NORMAL = Set.of("core/terrain", "core/block");
     *///?} else {
     private static final Set<String> FACE_NORMAL = Set.of();
@@ -61,7 +65,7 @@ public final class LightShaders {
      * Lightmap call head; whole call wrapped through its matching paren. Arguments vary: Veil reprint
      * {@code texelFetch(Sampler2, (UV2 / 16), 0)}, Sable {@code minecraft_sample_lightmap(Sampler2, ivec2((UV2 * ...)))}.
      */
-//? if >=26.1 {
+//? if >=1.21.11 {
     /*private static final Pattern VANILLA_LIGHTMAP = Pattern.compile(
             "\\b(?:sample_lightmap|minecraft_sample_lightmap|texelFetch)\\(\\s*Sampler2\\s*,");
     private static final Pattern VANILLA_FOG = Pattern.compile(
@@ -282,7 +286,7 @@ public final class LightShaders {
 
     private static String patchVanilla(String name, boolean vertex, String source, int irLocation) {
         if (vertex) {
-//? if >=26.1 {
+//? if >=1.21.11 {
             /*String position = source.contains("ChunkPosition")
                     ? "Position + (ChunkPosition - CameraBlockPos) + CameraOffset"
                     : source.contains("uniform vec3 ChunkOffset;") ? "Position + ChunkOffset"
@@ -397,7 +401,7 @@ public final class LightShaders {
 
     /** After link: block -> {@link LightFrame#UBO_BINDING}, samplers -> units. No block => untouched. */
     public static void bindProgram(int program) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*if (program <= 0) {
             return;
         }

@@ -122,7 +122,7 @@ final class WornModel implements WornPose {
      */
     private void follow(NodeTable table, Binding binding, int slot, ModelPart part) {
         PartPose rest = part.getInitialPose();
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*float x = rest.x(), y = rest.y(), z = rest.z(), xRot = rest.xRot(), yRot = rest.yRot(), zRot = rest.zRot();
          *///?} else {
         float x = rest.x, y = rest.y, z = rest.z, xRot = rest.xRot, yRot = rest.yRot, zRot = rest.zRot;

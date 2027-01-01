@@ -22,8 +22,8 @@ abstract class ClientLevelMixin {
     private void gemrender$occupancyLoad(net.minecraft.world.level.ChunkPos pos, CallbackInfo ci) {
         LightFrame.chunkChanged(pos.x(), pos.z());
     }
-    *///?} elif <1.21 {
-    /*/^* No LevelRenderer.onChunkLoaded before 1.21. ^/
+    *///?} elif <1.21 || >=1.21.11 {
+    /*/^* LevelRenderer.onChunkLoaded only on 1.21 up to 1.21.10. ^/
     @Inject(method = "onChunkLoaded", at = @At("TAIL"))
     private void gemrender$occupancyLoad(net.minecraft.world.level.ChunkPos pos, CallbackInfo ci) {
         LightFrame.chunkChanged(pos.x, pos.z);

@@ -1,167 +1,163 @@
 package dev.engine_room.flywheel.backend.gl.array;
 
+import dev.engine_room.flywheel.backend.gl.GlCompat;
+import dev.engine_room.flywheel.backend.gl.buffer.GlBufferType;
+import org.lwjgl.opengl.*;
+import org.lwjgl.system.Checks;
+
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
-import org.lwjgl.opengl.ARBInstancedArrays;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GL33C;
-import org.lwjgl.system.Checks;
-
-import dev.engine_room.flywheel.backend.gl.GlCompat;
-import dev.engine_room.flywheel.backend.gl.buffer.GlBufferType;
 import net.minecraft.util.Util;
 
 public abstract class GlVertexArrayGL3 extends GlVertexArray {
-	private final BitSet attributeDirty = new BitSet(MAX_ATTRIBS);
-	private final int[] attributeOffsets = new int[MAX_ATTRIBS];
-	private final VertexAttribute[] attributes = new VertexAttribute[MAX_ATTRIBS];
-	private final int[] attributeBindings = Util.make(new int[MAX_ATTRIBS], a -> Arrays.fill(a, -1));
-	private final int[] bindingBuffers = new int[MAX_ATTRIB_BINDINGS];
-	private final long[] bindingOffsets = new long[MAX_ATTRIB_BINDINGS];
-	private final int[] bindingStrides = new int[MAX_ATTRIB_BINDINGS];
-	private final int[] bindingDivisors = new int[MAX_ATTRIB_BINDINGS];
-	private int requestedElementBuffer = 0;
-	private int boundElementBuffer = 0;
+    private final BitSet attributeDirty = new BitSet(MAX_ATTRIBS);
+    private final int[] attributeOffsets = new int[MAX_ATTRIBS];
+    private final VertexAttribute[] attributes = new VertexAttribute[MAX_ATTRIBS];
+    private final int[] attributeBindings = Util.make(new int[MAX_ATTRIBS], a -> Arrays.fill(a, -1));
+    private final int[] bindingBuffers = new int[MAX_ATTRIB_BINDINGS];
+    private final long[] bindingOffsets = new long[MAX_ATTRIB_BINDINGS];
+    private final int[] bindingStrides = new int[MAX_ATTRIB_BINDINGS];
+    private final int[] bindingDivisors = new int[MAX_ATTRIB_BINDINGS];
+    private int requestedElementBuffer = 0;
+    private int boundElementBuffer = 0;
 
-	public GlVertexArrayGL3() {
-		handle(GL30.glGenVertexArrays());
-	}
+    public GlVertexArrayGL3() {
+        handle(GL30.glGenVertexArrays());
+    }
 
-	@Override
-	public void bindForDraw() {
-		super.bindForDraw();
+    @Override
+    public void bindForDraw() {
+        super.bindForDraw();
 
-		maybeUpdateAttributes();
+        maybeUpdateAttributes();
 
-		maybeUpdateEBOBinding();
-	}
+        maybeUpdateEBOBinding();
+    }
 
-	@Override
-	public void bindVertexBuffer(int bindingIndex, int vbo, long offset, int stride) {
-		if (bindingBuffers[bindingIndex] != vbo || bindingOffsets[bindingIndex] != offset || bindingStrides[bindingIndex] != stride) {
-			bindingBuffers[bindingIndex] = vbo;
-			bindingOffsets[bindingIndex] = offset;
-			bindingStrides[bindingIndex] = stride;
+    @Override
+    public void bindVertexBuffer(int bindingIndex, int vbo, long offset, int stride) {
+        if (bindingBuffers[bindingIndex] != vbo || bindingOffsets[bindingIndex] != offset || bindingStrides[bindingIndex] != stride) {
+            bindingBuffers[bindingIndex] = vbo;
+            bindingOffsets[bindingIndex] = offset;
+            bindingStrides[bindingIndex] = stride;
 
-			for (int attribIndex = 0; attribIndex < attributeBindings.length; attribIndex++) {
-				if (attributeBindings[attribIndex] == bindingIndex) {
-					attributeDirty.set(attribIndex);
-				}
-			}
-		}
-	}
-	@Override
-	public void setBindingDivisor(int bindingIndex, int divisor) {
-		if (bindingDivisors[bindingIndex] != divisor) {
-			bindingDivisors[bindingIndex] = divisor;
-		}
-	}
+            for (int attribIndex = 0; attribIndex < attributeBindings.length; attribIndex++) {
+                if (attributeBindings[attribIndex] == bindingIndex) {
+                    attributeDirty.set(attribIndex);
+                }
+            }
+        }
+    }
 
-	@Override
-	public void bindAttributes(int bindingIndex, int startAttribIndex, List<VertexAttribute> vertexAttributes) {
-		int attribIndex = startAttribIndex;
-		int offset = 0;
+    @Override
+    public void setBindingDivisor(int bindingIndex, int divisor) {
+        if (bindingDivisors[bindingIndex] != divisor) {
+            bindingDivisors[bindingIndex] = divisor;
+        }
+    }
 
-		for (VertexAttribute attribute : vertexAttributes) {
-			attributeBindings[attribIndex] = bindingIndex;
-			attributes[attribIndex] = attribute;
-			attributeOffsets[attribIndex] = offset;
+    @Override
+    public void bindAttributes(int bindingIndex, int startAttribIndex, List<VertexAttribute> vertexAttributes) {
+        int attribIndex = startAttribIndex;
+        int offset = 0;
 
-			attributeDirty.set(attribIndex);
+        for (VertexAttribute attribute : vertexAttributes) {
+            attributeBindings[attribIndex] = bindingIndex;
+            attributes[attribIndex] = attribute;
+            attributeOffsets[attribIndex] = offset;
 
-			attribIndex++;
-			offset += attribute.byteWidth();
-		}
-	}
+            attributeDirty.set(attribIndex);
 
-	@Override
-	public void setElementBuffer(int ebo) {
-		requestedElementBuffer = ebo;
-	}
+            attribIndex++;
+            offset += attribute.byteWidth();
+        }
+    }
 
-	private void maybeUpdateEBOBinding() {
-		if (requestedElementBuffer != boundElementBuffer) {
-			GlBufferType.ELEMENT_ARRAY_BUFFER.bind(requestedElementBuffer);
-			boundElementBuffer = requestedElementBuffer;
-		}
-	}
+    @Override
+    public void setElementBuffer(int ebo) {
+        requestedElementBuffer = ebo;
+    }
 
-	private void maybeUpdateAttributes() {
-		for (int attribIndex = attributeDirty.nextSetBit(0); attribIndex < MAX_ATTRIB_BINDINGS && attribIndex >= 0; attribIndex = attributeDirty.nextSetBit(attribIndex + 1)) {
-			updateAttribute(attribIndex);
-		}
-		attributeDirty.clear();
-	}
+    private void maybeUpdateEBOBinding() {
+        if (requestedElementBuffer != boundElementBuffer) {
+            GlBufferType.ELEMENT_ARRAY_BUFFER.bind(requestedElementBuffer);
+            boundElementBuffer = requestedElementBuffer;
+        }
+    }
 
-	private void updateAttribute(int attribIndex) {
-		int bindingIndex = attributeBindings[attribIndex];
-		var attribute = attributes[attribIndex];
+    private void maybeUpdateAttributes() {
+        for (int attribIndex = attributeDirty.nextSetBit(0); attribIndex < MAX_ATTRIB_BINDINGS && attribIndex >= 0; attribIndex = attributeDirty.nextSetBit(
+            attribIndex + 1)) {
+            updateAttribute(attribIndex);
+        }
+        attributeDirty.clear();
+    }
 
-		if (bindingIndex == -1 || attribute == null) {
-			return;
-		}
+    private void updateAttribute(int attribIndex) {
+        int bindingIndex = attributeBindings[attribIndex];
+        var attribute = attributes[attribIndex];
 
-		GlBufferType.ARRAY_BUFFER.bind(bindingBuffers[bindingIndex]);
-		GL20C.glEnableVertexAttribArray(attribIndex);
+        if (bindingIndex == -1 || attribute == null) {
+            return;
+        }
 
-		long offset = bindingOffsets[bindingIndex] + attributeOffsets[attribIndex];
-		int stride = bindingStrides[bindingIndex];
+        GlBufferType.ARRAY_BUFFER.bind(bindingBuffers[bindingIndex]);
+        GL20C.glEnableVertexAttribArray(attribIndex);
 
-		if (attribute instanceof VertexAttribute.Float f) {
-			GL32.glVertexAttribPointer(attribIndex, f.size(), f.type()
-					.glEnum(), f.normalized(), stride, offset);
-		} else if (attribute instanceof VertexAttribute.Int vi) {
-			GL32.glVertexAttribIPointer(attribIndex, vi.size(), vi.type()
-					.glEnum(), stride, offset);
-		}
+        long offset = bindingOffsets[bindingIndex] + attributeOffsets[attribIndex];
+        int stride = bindingStrides[bindingIndex];
 
-		int divisor = bindingDivisors[bindingIndex];
-		if (divisor != 0) {
-			setDivisor(attribIndex, divisor);
-		}
-	}
+        if (attribute instanceof VertexAttribute.Float f) {
+            GL32.glVertexAttribPointer(attribIndex, f.size(), f.type().glEnum(), f.normalized(), stride, offset);
+        } else if (attribute instanceof VertexAttribute.Int vi) {
+            GL32.glVertexAttribIPointer(attribIndex, vi.size(), vi.type().glEnum(), stride, offset);
+        }
 
-	protected abstract void setDivisor(int attribIndex, int divisor);
+        int divisor = bindingDivisors[bindingIndex];
+        if (divisor != 0) {
+            setDivisor(attribIndex, divisor);
+        }
+    }
 
-	public static class Core33 extends GlVertexArrayGL3 {
-		public static final boolean SUPPORTED = isSupported();
+    protected abstract void setDivisor(int attribIndex, int divisor);
 
-		@Override
-		protected void setDivisor(int attribIndex, int divisor) {
-			GL33C.glVertexAttribDivisor(attribIndex, divisor);
-		}
+    public static class Core33 extends GlVertexArrayGL3 {
+        public static final boolean SUPPORTED = isSupported();
 
-		private static boolean isSupported() {
-			return Checks.checkFunctions(GlCompat.CAPABILITIES.glVertexAttribDivisor);
-		}
-	}
+        @Override
+        protected void setDivisor(int attribIndex, int divisor) {
+            GL33C.glVertexAttribDivisor(attribIndex, divisor);
+        }
 
-	public static class ARB extends GlVertexArrayGL3 {
-		public static final boolean SUPPORTED = isSupported();
+        private static boolean isSupported() {
+            return Checks.checkFunctions(GlCompat.CAPABILITIES.glVertexAttribDivisor);
+        }
+    }
 
-		@Override
-		protected void setDivisor(int attribIndex, int divisor) {
-			ARBInstancedArrays.glVertexAttribDivisorARB(attribIndex, divisor);
-		}
+    public static class ARB extends GlVertexArrayGL3 {
+        public static final boolean SUPPORTED = isSupported();
 
-		private static boolean isSupported() {
-			return Checks.checkFunctions(GlCompat.CAPABILITIES.glVertexAttribDivisorARB);
-		}
-	}
+        @Override
+        protected void setDivisor(int attribIndex, int divisor) {
+            ARBInstancedArrays.glVertexAttribDivisorARB(attribIndex, divisor);
+        }
 
-	public static class Core extends GlVertexArrayGL3 {
-		@Override
-		protected void setDivisor(int attribIndex, int divisor) {
-			throw new UnsupportedOperationException("Instanced arrays are not supported");
-		}
+        private static boolean isSupported() {
+            return Checks.checkFunctions(GlCompat.CAPABILITIES.glVertexAttribDivisorARB);
+        }
+    }
 
-		@Override
-		public void setBindingDivisor(int bindingIndex, int divisor) {
-			throw new UnsupportedOperationException("Instanced arrays are not supported");
-		}
-	}
+    public static class Core extends GlVertexArrayGL3 {
+        @Override
+        protected void setDivisor(int attribIndex, int divisor) {
+            throw new UnsupportedOperationException("Instanced arrays are not supported");
+        }
+
+        @Override
+        public void setBindingDivisor(int bindingIndex, int divisor) {
+            throw new UnsupportedOperationException("Instanced arrays are not supported");
+        }
+    }
 }

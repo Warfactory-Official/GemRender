@@ -74,7 +74,7 @@ public final class ShaderPackNotice {
     //?} else {
     /*private static void toast(Minecraft minecraft, SystemToast.SystemToastIds id, String title, String body) {
     *///?}
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*SystemToast.addOrUpdate(minecraft.getToastManager(), id, Component.literal(title), Component.literal(body));
         *///?} else {
         SystemToast.addOrUpdate(minecraft.getToasts(), id, Component.literal(title), Component.literal(body));

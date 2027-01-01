@@ -42,20 +42,43 @@ configurations.configureEach {
 def ktxPlatforms = ['natives-linux', 'natives-windows', 'natives-macos', 'natives-macos-arm64']
 
 stonecutter.constants.put('iris', iris_supported.toBoolean())
-stonecutter.constants.put('colorwheel', iris_supported.toBoolean() && !colorwheel_version.isEmpty())
+// Colorwheel from src/colorwheel (gradle/colorwheel.gradle) or, where there is none, from colorwheel_version.
+def colorwheelBundled = !colorwheel_vendored_version.isEmpty()
+def colorwheelNested = colorwheelBundled && !flywheel_vendored.toBoolean()
+def colorwheelSupported = iris_supported.toBoolean() && (colorwheelBundled || !colorwheel_version.isEmpty())
+stonecutter.constants.put('colorwheel', colorwheelSupported)
 stonecutter.constants.put('water', water_supported.toBoolean())
 stonecutter.constants.put('lights', lights_supported.toBoolean())
 stonecutter.constants.put('direct', direct_supported.toBoolean())
 
-stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=26.1')) {
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=1.21.11')) {
     replace('ResourceLocation', 'Identifier')
     replace('com.mojang.blaze3d.platform.GlStateManager', 'com.mojang.blaze3d.opengl.GlStateManager')
     replace('net.minecraft.client.renderer.RenderType', 'net.minecraft.client.renderer.rendertype.RenderType')
-
-    replace('net.minecraft.client.renderer.LightTexture', 'net.minecraft.util.LightCoordsUtil')
-    replace('LightTexture.FULL_BRIGHT', 'LightCoordsUtil.FULL_BRIGHT')
     replace('net.minecraft.client.GraphicsStatus', 'net.minecraft.client.GraphicsPreset')
     replace('options.graphicsMode()', 'options.graphicsPreset()')
+}
+
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=26.1')) {
+    replace('net.minecraft.client.renderer.LightTexture', 'net.minecraft.util.LightCoordsUtil')
+    replace('LightTexture.FULL_BRIGHT', 'LightCoordsUtil.FULL_BRIGHT')
+    replace('graphics.drawString(', 'graphics.text(')
+}
+
+// Source spells GuiGraphics, which 26.1 renamed. A word match, so GuiGraphicsExtension and the like stay.
+stonecutter.replacements.regex(stonecutter.eval(mcVersion, '>=26.1')) {
+    replace('\\bGuiGraphics\\b', 'GuiGraphicsExtractor', '\\bGuiGraphicsExtractor\\b', 'GuiGraphics')
+}
+
+// Names only 26.1 has, so that a >=26.1 branch can be widened to 1.21.11. A rule runs backwards on every other
+// node, so only names no older version spells can go here.
+stonecutter.replacements.string(stonecutter.eval(mcVersion, '>=1.21.11') && stonecutter.eval(mcVersion, '<26.1')) {
+    replace('client.renderer.state.gui.', 'client.gui.render.state.')
+    replace('client/renderer/state/gui/', 'client/gui/render/state/')
+    replace('client.renderer.state.level.CameraRenderState', 'client.renderer.state.CameraRenderState')
+    replace('extractRenderStateWithTooltipAndSubtitles', 'renderWithTooltipAndSubtitles')
+    replace('addBlitToCurrentLayer', 'submitBlitToCurrentLayer')
+    replace('addPicturesInPictureState', 'submitPicturesInPictureState')
 }
 
 repositories {
@@ -115,7 +138,7 @@ dependencies {
     modCfg("net.fabricmc.fabric-api:fabric-api:${fabric_api_version}")
 
     // Flywheel is the instancing engine every visual in this mod is written against. Published for
-    // every node; flywheel_vendored builds the old fork in src/flywheel instead.
+    // every node but 1.21.11, where flywheel_vendored builds the engine in src/flywheel instead.
     if (!flywheel_vendored.toBoolean() && flywheel_artifact) {
         // The full jar, not the -api slice: GemRender mixes into the backend's draw managers, and
         // those classes are not in the api artifact.
@@ -249,6 +272,7 @@ def flywheelVendored = flywheel_vendored.toBoolean()
 if (flywheelVendored) {
     apply from: "${rootProject.projectDir}/gradle/flywheel-fabric.gradle"
 }
+apply from: "${rootProject.projectDir}/gradle/colorwheel.gradle"
 
 // The cross-framework bench. Only the rival half of it is loader-bound: BenchClient, BenchGrid,
 // BenchFrameTimer and all three drivers are plain Minecraft against plain rival API, and the one
@@ -337,7 +361,7 @@ if (!direct_supported.toBoolean()) {
 // spike_base.json are the 26.1 pair, models/item/spike.json the builtin/entity one before it. The
 // wrong one is a resource-pack error on load, not a silent no-op. build.gradle chooses the same way.
 if (harness_supported.toBoolean()) {
-    if (stonecutter.eval(mcVersion, '>=26.1')) {
+    if (stonecutter.eval(mcVersion, '>=1.21.11')) {
         sourceSets.harness.resources.exclude 'assets/gemrender/models/item/spike.json'
     } else {
         sourceSets.harness.resources.exclude 'assets/gemrender/items/**'
@@ -362,12 +386,12 @@ if (!irisSupported || !irisflw_version) {
     sourceSets.main.resources.exclude 'gemrender.irisflw.mixins.json'
 }
 
-if (!irisSupported || !colorwheel_version) {
+if (!colorwheelSupported) {
     sourceSets.main.java.exclude 'com/wf/gemrender/mixin/colorwheel/**'
     sourceSets.main.resources.exclude 'gemrender.colorwheel.mixins.json'
 }
 
-def directMixinSet = stonecutter.eval(mcVersion, '>=26.1') ? 'direct26' : 'direct'
+def directMixinSet = stonecutter.eval(mcVersion, '>=1.21.11') ? 'direct26' : 'direct'
 ['direct', 'direct26'].each { set ->
     if (!direct_supported.toBoolean() || set != directMixinSet) {
         sourceSets.main.java.exclude "com/wf/gemrender/mixin/${set}/**"
@@ -412,13 +436,13 @@ if (!lights_supported.toBoolean()) {
     sourceSets.harness.java.exclude 'com/wf/gemrender/spike/LightSpike.java'
 }
 
-def uiMixinSet = stonecutter.eval(mcVersion, '>=26.1') ? 'ui26' : 'ui'
+def uiMixinSet = stonecutter.eval(mcVersion, '>=1.21.11') ? 'ui26' : 'ui'
 if (!ui_supported.toBoolean()) {
     sourceSets.main.java.exclude 'com/wf/gemrender/ui/**'
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/ui/**'
     sourceSets.test.java.exclude 'com/wf/gemrender/ui/**'
 }
-if (stonecutter.eval(mcVersion, '>=26.1')) {
+if (stonecutter.eval(mcVersion, '>=1.21.11')) {
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/core/sharp_text*'
 } else {
     sourceSets.main.resources.exclude 'assets/gemrender/shaders/core/gui_sharp_text*'
@@ -470,6 +494,10 @@ loom {
                 sourceSet sourceSets.flywheel
                 sourceSet sourceSets.flywheelFabric
             }
+            if (colorwheelBundled && !colorwheelNested) {
+                sourceSet sourceSets.colorwheel
+                sourceSet sourceSets.colorwheelFabric
+            }
             if (harness_supported.toBoolean()) {
                 sourceSet sourceSets.harness
             }
@@ -518,8 +546,11 @@ if (irisSupported) {
 if (irisSupported && irisflw_version) {
     mixinConfigs += 'gemrender.irisflw.mixins.json'
 }
-if (irisSupported && colorwheel_version) {
+if (colorwheelSupported) {
     mixinConfigs += 'gemrender.colorwheel.mixins.json'
+}
+if (colorwheelBundled && !colorwheelNested) {
+    mixinConfigs += ['colorwheel.mixins.json', 'colorwheel.vendored.mixins.json']
 }
 if (flywheelVendored) {
     mixinConfigs += ['flywheel.backend.mixins.json', 'flywheel.impl.mixins.json', 'flywheel.impl.fabric.mixins.json']
@@ -535,6 +566,13 @@ fabricMetadata.configure {
             'flywheel_version_range' : flywheel_fabric_version_range,
             'mixin_configs'          : mixinConfigs.collect { "\"${it}\"" }.join(', '),
             'flywheel_vendored'      : flywheelVendored,
+            'colorwheel_vendored'    : colorwheelBundled && !colorwheelNested,
+            'colorwheel_vendored_version': colorwheel_vendored_version,
+            // Nested jars Loom does not list itself; `include` adds its own entries to these.
+            'nested_jars'            : [flywheelVendored ? "flywheel-${flywheel_vendored_version}" : null,
+                                        colorwheelBundled ? (colorwheelNested ? "colorwheel-fabric-${colorwheel_vendored_version}"
+                                                : "colorwheel-${colorwheel_vendored_version}") : null]
+                    .findAll().collect { "{ \"file\": \"META-INF/jars/${it}.jar\" }" }.join(', '),
             'golemcore_floor'        : project.findProperty('golemcore_floor') ?: '',
             'flywheel_vendored_version': flywheel_vendored_version
     ]
@@ -551,6 +589,12 @@ fabricMetadata.configure {
 }
 
 tasks.named('processResources', ProcessResources) {
+    // 1.21.11 only, where the projection buffers are three classes.
+    if (stonecutter.eval(mcVersion, '>=26.1')) {
+        filesMatching('gemrender.direct26.mixins.json') {
+            filter { String line -> line.contains('"Cached') ? null : line }
+        }
+    }
     filesMatching('*.mixins.json') {
         filter { String line -> line.replace('"JAVA_21"', "\"JAVA_${java_version}\"") }
     }

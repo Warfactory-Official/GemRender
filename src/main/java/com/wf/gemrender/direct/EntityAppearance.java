@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-//? if <26.1 {
+//? if <1.21.11 {
 import java.util.function.Supplier;
 //?}
 
@@ -40,7 +40,7 @@ public interface EntityAppearance {
         return false;
     }
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     /** {@code model}'s nodes follow the vanilla parts they name ({@link PartRig}); a null model => vanilla cubes. */
     static EntityAppearance parts(Supplier<@Nullable GemRenderGltfModel> model, PartRig rig) {
         return new EntityAppearance() {

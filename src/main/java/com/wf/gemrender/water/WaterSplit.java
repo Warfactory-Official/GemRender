@@ -98,6 +98,12 @@ public final class WaterSplit {
         return CLOUDS && WaterDepthPrepass.CLOUDS_SUPPORTED;
     }
 
+    /** Drops the held stages, whose chunk draws belong to the level they were taken from. */
+    public void forgetLevel() {
+        stage = null;
+        pendingStage = null;
+    }
+
     public void onAfterEntities(LevelStage stage) {
         this.stage = stage;
         oitDrawsLastFrame = oitDrawsThisFrame;
@@ -108,7 +114,7 @@ public final class WaterSplit {
         pendingLateFront = false;
         cloudFrame = false;
 
-        pendingStage = !modeActive() || !WaterDepthPrepass.SUPPORTED || !oitDrawsLastFrame
+        pendingStage = !modeActive() || !supported() || !oitDrawsLastFrame
                 || !programs.ensureCreated() ? null : stage;
     }
 
@@ -127,6 +133,13 @@ public final class WaterSplit {
         }
         return prepassValid ? prepass.textureId() : 0;
     }
+
+    //? if >=1.21.11 && <26.1 {
+    /*/^* {@code translucent}'s depth in a texture of GemRender's own (Fabulous, no prepass running), 0 if unbuilt. ^/
+    public int keepDepth(RenderTarget translucent) {
+        return programs.ensureCreated() ? prepass.keep(translucent, programs) : 0;
+    }
+    *///?}
 
     /** Prepass here, not at AFTER_ENTITIES: Flywheel instances draw after that event => scene depth lacked them. */
     public void beforeOitComposite(OitFramebuffer oit, Runnable resubmit) {

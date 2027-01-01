@@ -76,6 +76,10 @@ abstract class InstancedDrawManagerMixin {
         TextureBinder.bindLightAndOverlay();
         vao.bindForDraw();
         light.bind();
+        //? if >=1.21.11 {
+        /*// Nothing leaves the main target bound here, and OitFramebuffer.prepare() sets no viewport.
+        MaterialRenderState.setupFrameBuffer();
+        *///?}
 
         oitFramebuffer.prepare();
         oitFramebuffer.depthRange();

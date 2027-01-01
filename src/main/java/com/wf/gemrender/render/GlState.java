@@ -66,7 +66,7 @@ public final class GlState {
     }
 
     public static void blendEquation(int mode) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*GL14C.glBlendEquation(mode);
         *///?} else {
         GlStateManager._blendEquation(mode);
@@ -74,7 +74,7 @@ public final class GlState {
     }
 
     public static void clearColor(float red, float green, float blue, float alpha) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*GL11C.glClearColor(red, green, blue, alpha);
         *///?} else {
         GlStateManager._clearColor(red, green, blue, alpha);
@@ -82,34 +82,47 @@ public final class GlState {
     }
 
     public static void clear(int mask) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*GlStateManager._clear(mask);
         *///?} else {
         GlStateManager._clear(mask, false);
         //?}
     }
 
+    //? if >=1.21.11 {
+    /*private static int point;
+
+    // Blaze3D's samplers use a mipmap min filter, under which GemRender's one-level raw textures read black.
+    private static int pointId() {
+        if (point == 0) {
+            point = org.lwjgl.opengl.GL33C.glGenSamplers();
+            org.lwjgl.opengl.GL33C.glSamplerParameteri(point, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+            org.lwjgl.opengl.GL33C.glSamplerParameteri(point, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+            org.lwjgl.opengl.GL33C.glSamplerParameteri(point, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
+            org.lwjgl.opengl.GL33C.glSamplerParameteri(point, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
+        }
+        return point;
+    }
+    *///?}
+
     public static int pointSampler(int unit) {
-        //? if >=26.1 {
-		/*int previous = GL11C.glGetInteger(org.lwjgl.opengl.GL33C.GL_SAMPLER_BINDING);
-		org.lwjgl.opengl.GL33C.glBindSampler(unit,
-				((com.mojang.blaze3d.opengl.GlSampler) com.mojang.blaze3d.systems.RenderSystem
-						.getSamplerCache()
-						.getClampToEdge(com.mojang.blaze3d.textures.FilterMode.NEAREST)).getId());
-		return previous;
+        //? if >=1.21.11 {
+        /*int previous = GL11C.glGetInteger(org.lwjgl.opengl.GL33C.GL_SAMPLER_BINDING);
+        org.lwjgl.opengl.GL33C.glBindSampler(unit, pointId());
+        return previous;
         *///?} else {
         return 0;
         //?}
     }
 
     public static void restoreSampler(int unit, int sampler) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*org.lwjgl.opengl.GL33C.glBindSampler(unit, sampler);
         *///?}
     }
 
     public static int activeTexture() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         *///?} else {
         return GlStateManager._getActiveTexture();

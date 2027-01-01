@@ -4,13 +4,13 @@ import dev.engine_room.flywheel.api.model.IndexSequence;
 import dev.engine_room.flywheel.api.model.Mesh;
 
 public interface QuadMesh extends Mesh {
-	@Override
-	default IndexSequence indexSequence() {
-		return QuadIndexSequence.INSTANCE;
-	}
+    @Override
+    default IndexSequence indexSequence() {
+        return QuadIndexSequence.INSTANCE;
+    }
 
-	@Override
-	default int indexCount() {
-		return vertexCount() / 2 * 3;
-	}
+    @Override
+    default int indexCount() {
+        return vertexCount() / 2 * 3;
+    }
 }

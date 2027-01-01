@@ -5,10 +5,10 @@
   "name": "GemRender",
   "icon": "assets/gemrender/icon.png",
   "description": "A GPU-driven model and animation renderer for Minecraft.",
-  "license": "${mod_license}",${flywheel_vendored ? '\n  "accessWidener": "gemrender.accesswidener",\n  "jars": [{ "file": "META-INF/jars/flywheel-' + flywheel_vendored_version + '.jar" }],' : ''}
+  "license": "${mod_license}",${flywheel_vendored ? '\n  "accessWidener": "gemrender.accesswidener",' : ''}${nested_jars ? '\n  "jars": [' + nested_jars + '],' : ''}
   "environment": "client",
-  "entrypoints": {
-    "client": [${flywheel_vendored ? '\n      "dev.engine_room.flywheel.impl.FlywheelFabric",' : ''}
+  "entrypoints": {${colorwheel_vendored ? '\n    "main": ["dev.djefrey.colorwheel.fabric.ClrwlFabric"],' : ''}
+    "client": [${flywheel_vendored ? '\n      "dev.engine_room.flywheel.impl.FlywheelFabric",' : ''}${colorwheel_vendored ? '\n      "dev.djefrey.colorwheel.fabric.client.ClrwlFabricClient",' : ''}
       "com.wf.gemrender.GemRenderFabric"
     ]
   },
@@ -20,6 +20,6 @@
     "minecraft": "${minecraft_version_range}",
     "java": ">=${java_version}",
     "fabric-api": "*",
-    "flywheel": "${flywheel_vendored ? '=' + flywheel_vendored_version : flywheel_version_range}"
+    "flywheel": "${flywheel_vendored ? '=' + flywheel_vendored_version : flywheel_version_range}"${colorwheel_vendored ? ',\n    "colorwheel": "=' + colorwheel_vendored_version + '"' : ''}
   }${golemcore_floor ? ',\n  "breaks": {\n    "golemcore": "<' + golemcore_floor + '"\n  }' : ''}
 }

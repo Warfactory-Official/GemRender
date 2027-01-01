@@ -2,7 +2,7 @@ package com.wf.gemrender.mixin.light;
 
 import org.spongepowered.asm.mixin.Mixin;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*// TODO(26.x): Veil recompile hook unported (no 26.x Veil source); vanilla compiles go through ProgramMixin. Empty => config valid.
 @Mixin(targets = "com.mojang.blaze3d.opengl.GlDevice", remap = false)
 abstract class VeilShaderInstanceMixin {

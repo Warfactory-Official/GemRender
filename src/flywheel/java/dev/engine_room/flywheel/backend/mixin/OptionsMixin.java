@@ -10,13 +10,13 @@ import net.minecraft.client.Options;
 
 @Mixin(Options.class)
 abstract class OptionsMixin {
-	@Inject(method = "load()V", at = @At("RETURN"))
-	private void flywheel$onLoad(CallbackInfo ci) {
-		OptionsUniforms.update((Options) (Object) this);
-	}
+    @Inject(method = "load()V", at = @At("RETURN"))
+    private void flywheel$onLoad(CallbackInfo ci) {
+        OptionsUniforms.update((Options) (Object) this);
+    }
 
-	@Inject(method = "save", at = @At("HEAD"))
-	private void flywheel$onSave(CallbackInfo ci) {
-		OptionsUniforms.update((Options) (Object) this);
-	}
+    @Inject(method = "save()V", at = @At("HEAD"))
+    private void flywheel$onSave(CallbackInfo ci) {
+        OptionsUniforms.update((Options) (Object) this);
+    }
 }

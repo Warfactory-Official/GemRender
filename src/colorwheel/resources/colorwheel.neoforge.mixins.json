@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.djefrey.colorwheel.neoforge.mixin",
+  "plugin": "dev.djefrey.colorwheel.ClrwlMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "client": [],
+  "mixins": [
+    "flw.BlockStateModelBuffererMixin",
+    "flw.NeoForgeMeshEmitterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

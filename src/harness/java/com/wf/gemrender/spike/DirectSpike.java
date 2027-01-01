@@ -52,6 +52,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 *///?}
 //? if fabric && >=26.1 {
 /*import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+*///?} elif fabric && >=1.21.11 {
+/*import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 *///?} elif fabric {
 /*import com.wf.gemrender.fabric.HandRenderEvents;
 
@@ -87,7 +89,7 @@ public final class DirectSpike {
 
 	private static final boolean INTERLEAVE = Boolean.getBoolean("gemrender.directinterleave");
 
-	//? if >=26.1 {
+	//? if >=1.21.11 {
 	/*private static final boolean ITEM_GRID = true;
 *///?} else {
 	private static final boolean ITEM_GRID = Boolean.getBoolean("gemrender.directitem");
@@ -301,6 +303,8 @@ public final class DirectSpike {
 		} finally {
 			DirectRenderer.endItemContext();
 		}
+*///?} elif >=1.21.11 {
+		/*renderer().submit(stack, context, pose, null, light, OverlayTexture.NO_OVERLAY, false, 0);
 *///?} else {
 		renderer().renderByItem(stack, context, pose, buffers, light, OverlayTexture.NO_OVERLAY);
 		//?}
@@ -314,8 +318,8 @@ public final class DirectSpike {
 
 		pose.pushPose();
 		pose.scale(-1.0f, -1.0f, 1.0f);
-		//? if >=26.1 {
-		/*ArmorAppearances.submit26(ARMOR_APPEARANCE, new ItemStack(Items.IRON_CHESTPLATE), pose, null, light,
+		//? if >=1.21.11 {
+		/*ArmorAppearances.submit26(ARMOR_APPEARANCE, new ItemStack(Items.IRON_CHESTPLATE), pose, null, null, light,
 				OverlayTexture.NO_OVERLAY);
 *///?} else {
 		if (Minecraft.getInstance()
@@ -368,7 +372,7 @@ public final class DirectSpike {
 		}
 	}
 
-	//? if >=26.1 && neoforge {
+	//? if >=1.21.11 && neoforge {
 	/*@SubscribeEvent
 	public static void onRenderHand(RenderHandEvent event) {
 		if (event.getHand() != InteractionHand.MAIN_HAND) {
@@ -386,7 +390,7 @@ public final class DirectSpike {
 	}
 	//?}
 
-	//? if >=26.1 && neoforge {
+	//? if >=1.21.11 && neoforge {
 	/*@SubscribeEvent
 	public static void onRenderGui(RenderGuiEvent.Post event) {
 		itemGrid(event.getGuiGraphics());
@@ -398,7 +402,7 @@ public final class DirectSpike {
 	}
 	//?}
 
-	//? if <26.1 {
+	//? if <1.21.11 {
 	public static void gui(net.minecraft.client.gui.GuiGraphics graphics) {
 		if (COUNT <= 0 || model() == null) {
 			return;
@@ -475,7 +479,7 @@ public final class DirectSpike {
 
 	//? if >=26.1 {
 	/*private static void drawGridItem(Object graphics, ItemStack stack, int x, int y) {
-		((net.minecraft.client.gui.GuiGraphicsExtractor) graphics).item(stack, x, y);
+		((net.minecraft.client.gui.GuiGraphics) graphics).item(stack, x, y);
 	}
 *///?} else {
 	private static void drawGridItem(Object graphics, ItemStack stack, int x, int y) {
@@ -503,6 +507,11 @@ public final class DirectSpike {
 	//? if >=26.1 && neoforge {
 	/*@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void onRenderStage(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+		levelCopies(event.getPoseStack());
+	}
+*///?} elif !fabric && >=1.21.11 {
+	/*@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void onRenderStage(RenderLevelStageEvent.AfterEntities event) {
 		levelCopies(event.getPoseStack());
 	}
 *///?} else if !fabric {
@@ -579,7 +588,19 @@ public final class DirectSpike {
 		GemRenderItemRenderer.register(SpikeItems.SPIKE, renderer());
 	}
 
-	public static void gui(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+	public static void gui(net.minecraft.client.gui.GuiGraphics graphics) {
+		itemGrid(graphics);
+	}
+	*///?} elif fabric && >=1.21.11 {
+	/*public static void init() {
+		WorldRenderEvents.AFTER_ENTITIES.addPhaseOrdering(EARLY, Event.DEFAULT_PHASE);
+		WorldRenderEvents.AFTER_ENTITIES.register(EARLY, context -> levelCopies(context.matrices()));
+
+		Registry.register(BuiltInRegistries.ITEM, SpikeItems.SPIKE, SpikeItems.create());
+		GemRenderItemRenderer.register(SpikeItems.SPIKE, renderer());
+	}
+
+	public static void gui(net.minecraft.client.gui.GuiGraphics graphics) {
 		itemGrid(graphics);
 	}
 	*///?} elif fabric {

@@ -1,6 +1,6 @@
 package com.wf.gemrender.client;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.mixin.ui.FontAccessor;
 import com.wf.gemrender.ui.Canvas;
@@ -194,7 +194,7 @@ import com.wf.gemrender.ui.Canvas;
 import com.wf.gemrender.ui.CanvasTarget;
 import com.wf.gemrender.ui.SharpTextScreen;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
@@ -349,7 +349,11 @@ public final class CanvasSpike {
 		}
 
 		@Override
-		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+		//? if >=26.1 {
+		/^public void extractRenderState(GuiGraphics graphics, int mouseX, int mouseY, float a) {
+		^///?} else {
+		public void render(GuiGraphics graphics, int mouseX, int mouseY, float a) {
+		//?}
 			if (!drawing) {
 				return;
 			}
@@ -358,7 +362,7 @@ public final class CanvasSpike {
 			canvas.fill(20, 20, 120, 80, 0xFFFF0000);
 			canvas.text("Canvas Text", 20, 100, 0xFFFFFFFF, false);
 			canvas.end();
-			graphics.text(Minecraft.getInstance().font, "Sharp Text", 20, 140, 0xFFFFFFFF, false);
+			graphics.drawString(Minecraft.getInstance().font, "Sharp Text", 20, 140, 0xFFFFFFFF, false);
 		}
 	}
 }

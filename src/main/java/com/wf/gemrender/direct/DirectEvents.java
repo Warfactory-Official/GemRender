@@ -37,6 +37,18 @@ public final class DirectEvents {
     public static void onAfterLevel(RenderLevelStageEvent.AfterLevel event) {
         com.wf.gemrender.render.Vanilla.intoMainTarget(() -> DirectRenderer.flush(DirectPass.LEVEL));
     }
+    *///?} elif >=1.21.11 {
+    /*/^* Blended parts: mixin.LevelRendererFrameMixin, around translucent terrain and after the frame graph. ^/
+    @SubscribeEvent
+    public static void onAfterEntities(RenderLevelStageEvent.AfterEntities event) {
+        com.wf.gemrender.render.Vanilla.intoMainTarget(() -> DirectRenderer.flushOpaque(DirectPass.LEVEL));
+    }
+
+    /^* Posted after {@code GameRenderer.renderLevel} pops the view rotation off the model-view stack. ^/
+    @SubscribeEvent
+    public static void onAfterLevel(RenderLevelStageEvent.AfterLevel event) {
+        com.wf.gemrender.render.Vanilla.intoMainTarget(() -> DirectRenderer.flush(DirectPass.LEVEL));
+    }
     *///?} else {
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
@@ -58,7 +70,7 @@ public final class DirectEvents {
         DirectReload.run();
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	
 	/*@SubscribeEvent
 	public static void onRegisterSpecialModelRenderers(

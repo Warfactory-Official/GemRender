@@ -19,7 +19,7 @@ import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 public final class EffectEvents {
     private EffectEvents() {}
 
-    //? if neoforge && >=1.21 <26.1 {
+    //? if neoforge && >=1.21 <1.21.11 {
     @SubscribeEvent
     public static void begin(RenderFrameEvent.Pre event) {
         Effects.beginFrame(event.getPartialTick().getGameTimeDeltaPartialTick(false));

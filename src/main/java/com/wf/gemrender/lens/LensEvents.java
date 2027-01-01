@@ -18,7 +18,7 @@ public final class LensEvents {
     private LensEvents() {
     }
 
-    //? if >=1.21 <26.1 {
+    //? if >=1.21 <1.21.11 {
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {

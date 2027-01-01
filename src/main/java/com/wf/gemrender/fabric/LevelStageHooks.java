@@ -8,6 +8,10 @@ import com.wf.gemrender.water.WaterSplit;
 /*import com.wf.gemrender.render.Vanilla;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+*///?} elif >=1.21.11 {
+/*import com.wf.gemrender.render.Vanilla;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 *///?} else {
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
@@ -43,6 +47,28 @@ public final class LevelStageHooks {
     private static void endMain(LevelRenderContext context) {
         Vanilla.intoMainTarget(LevelStageHooks::directFlush);
         waterAfterWeather();
+    }
+    *///?} elif >=1.21.11 {
+    /*public static void init() {
+        WorldRenderEvents.AFTER_ENTITIES.register(LevelStageHooks::afterEntities);
+        WorldRenderEvents.BEFORE_TRANSLUCENT.register(LevelStageHooks::beforeTranslucent);
+        WorldRenderEvents.END_MAIN.register(LevelStageHooks::endMain);
+    }
+
+    private static void afterEntities(WorldRenderContext context) {
+        Vanilla.intoMainTarget(LevelStageHooks::directFlushOpaque);
+        waterAfterEntities(new LevelStage(context.sectionState()));
+    }
+
+    private static void beforeTranslucent(WorldRenderContext context) {
+        Vanilla.intoMainTarget(LevelStageHooks::directFlushOpaque);
+    }
+
+    // After the translucent terrain, unlike 26.1's END_MAIN, which has a hook of its own for that. Still before
+    // the clouds, so the split's after-weather half and the direct path's blended parts are
+    // mixin.LevelRendererFrameMixin's.
+    private static void endMain(WorldRenderContext context) {
+        waterAfterTranslucent();
     }
     *///?} else {
     public static void init() {
@@ -112,7 +138,7 @@ public final class LevelStageHooks {
     }
     *///?}
 
-    //? if >=1.21 <26.1 {
+    //? if >=1.21 <1.21.11 {
     private static LevelStage stageOf(WorldRenderContext context) {
         return new LevelStage(context.worldRenderer(), context.camera(), context.frustum(),
                 context.matrixStack(), context.positionMatrix(), context.projectionMatrix());

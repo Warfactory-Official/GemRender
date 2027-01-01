@@ -28,7 +28,7 @@ public final class VolumeModels {
             Ids.of(GemRender.MOD_ID, "material/volume_effect.frag"));
 
     private static final ResourceLocation WHITE =
-            Ids.vanilla("textures/misc/white.png");
+            Ids.of(GemRender.MOD_ID, "textures/misc/white.png");
 
     private static final Object LOCK = new Object();
 

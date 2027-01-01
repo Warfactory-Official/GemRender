@@ -158,18 +158,13 @@ public final class LightShafts {
         }
 
         float partial = Vanilla.partialTick();
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*Vec3 eye = mc.gameRenderer.getMainCamera().position();
         *///?} else {
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         //?}
         float rain = mc.level.getRainLevel(partial);
-        //? if >=26.1 {
-        /*float skyDarken = mc.level.getSkyDarken();
-        *///?} else {
-        float skyDarken = mc.level.getSkyDarken(partial);
-        //?}
-        float sky = Math.max(0.0f, (skyDarken - 0.2f) / 0.8f)
+        float sky = LightFrame.skyBrightness(partial)
                 * mc.level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) / 15.0f;
         float dayFade = 1.0f - 0.9f * sky;
         float density = DENSITY * (1.0f + 3.0f * rain);

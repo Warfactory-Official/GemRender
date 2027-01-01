@@ -4,11 +4,11 @@ import dev.engine_room.flywheel.api.backend.BackendImplemented;
 
 @BackendImplemented
 public interface InstanceHandle {
-	void setChanged();
+    void setChanged();
 
-	void setDeleted();
+    void setDeleted();
 
-	void setVisible(boolean visible);
+    void setVisible(boolean visible);
 
-	boolean isVisible();
+    boolean isVisible();
 }

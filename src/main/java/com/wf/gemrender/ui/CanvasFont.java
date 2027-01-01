@@ -4,7 +4,7 @@ import com.mojang.blaze3d.font.GlyphInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import com.wf.gemrender.mixin.ui26.BakedSheetGlyphAccessor;
 import com.wf.gemrender.mixin.ui26.FontAccessor;
 import com.wf.gemrender.render.Vanilla;
@@ -39,7 +39,7 @@ public final class CanvasFont {
 
     private int seenGeneration = -1;
     int version;
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private GlyphSource cachedSet;
     *///?} else {
     private FontSet cachedSet;
@@ -47,7 +47,7 @@ public final class CanvasFont {
     private boolean cachedFishy;
     private final Glyph[][] glyphs = new Glyph[256][];
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     private RenderType[] types = new RenderType[4];
     private int[] ids = new int[4];
     private int count;
@@ -64,7 +64,7 @@ public final class CanvasFont {
         return Minecraft.getInstance().font;
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private FontDescription current = FontDescription.DEFAULT;
 
     void select(@Nullable ResourceLocation id) {
@@ -113,7 +113,7 @@ public final class CanvasFont {
             cachedSet = set;
             cachedFishy = fishy;
             Arrays.fill(glyphs, null);
-            //? if <26.1 {
+            //? if <1.21.11 {
             Arrays.fill(types, 0, count, null);
             count = 0;
             //?}
@@ -142,7 +142,7 @@ public final class CanvasFont {
 
     /** Cached for BMP code points of the cached set; else {@link #scratch}, valid until the next call. */
     Glyph glyph(
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*GlyphSource set,
             *///?} else {
             FontSet set,
@@ -162,7 +162,7 @@ public final class CanvasFont {
         return glyph;
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private Glyph fill(Glyph out, GlyphSource set, boolean fishy, int cp) {
         BakedGlyph baked = set.getGlyph(cp);
         GlyphInfo info = baked.info();
@@ -214,7 +214,7 @@ public final class CanvasFont {
     }
     //?}
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     static String family(RenderType type) {
         String name = type.toString();
         int start = name.startsWith("RenderType[") ? "RenderType[".length() : 0;

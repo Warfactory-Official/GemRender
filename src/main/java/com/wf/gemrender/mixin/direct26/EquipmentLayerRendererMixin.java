@@ -30,10 +30,15 @@ public class EquipmentLayerRendererMixin {
                                               ResourceKey<EquipmentAsset> equipmentAssetId, Model<?> model, Object state, ItemStack itemStack,
                                               PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords,
                                               ResourceLocation playerTextureOverride, int outlineColor, int order, CallbackInfo ci) {
+        // The wings layer passes every chest piece again, offset back; the armour layer already drew it.
+        if (layerType == EquipmentClientInfo.LayerType.WINGS) {
+            return;
+        }
         ArmorAppearance appearance = ArmorAppearances.get(itemStack);
         if (appearance != null) {
             ci.cancel();
-            ArmorAppearances.submit26(appearance, itemStack, poseStack, state, lightCoords, OverlayTexture.NO_OVERLAY);
+            ArmorAppearances.submit26(appearance, itemStack, poseStack, model, state, lightCoords,
+                    OverlayTexture.NO_OVERLAY);
         }
     }
 }

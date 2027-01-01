@@ -38,6 +38,9 @@ def shaderOptions = project.hasProperty('shaderOptions')
         ? project.property('shaderOptions').toString()
         : null
 
+// src/colorwheel builds its own bridge on these nodes, so -Pcolorwheel only needs a path to replace it.
+def colorwheelBundled = !(project.findProperty('colorwheel_vendored_version') ?: '').toString().isEmpty()
+
 tasks.register('stripIrisFlwJarJar', Jar) {
     group = 'build'
     description = 'Removes iris-flw-compat\'s nested Flywheel, which duplicates the classpath one.'
@@ -81,12 +84,13 @@ tasks.register('prepareRunMods') {
             def bridge
             if (colorwheelRequested) {
                 bridge = colorwheelLocalJar ?: configurations.colorwheelMod.files.find { true }
-                if (bridge == null) {
+                if (bridge == null && !colorwheelBundled) {
                     throw new GradleException("-Pcolorwheel: nothing to install. Set colorwheel_version in " +
                             "versions/${project.name}/gradle.properties, or pass a jar: -Pcolorwheel=<path>.")
                 }
             } else if (bridgeless) {
-                logger.lifecycle 'Shader stack: no Flywheel bridge for this Minecraft; a pack turns Flywheel off'
+                logger.lifecycle(colorwheelBundled ? 'Shader stack: the bundled Colorwheel bridges Flywheel'
+                        : 'Shader stack: no Flywheel bridge for this Minecraft; a pack turns Flywheel off')
             } else {
                 // Not every node has an iris-flw-compat built against this Flywheel: 1.20.1's newest
                 // is for the old com.jozufozu one. Colorwheel does the same job there, so say so
@@ -120,6 +124,15 @@ tasks.register('prepareRunMods') {
         } else if (shaderPack != null) {
             logger.lifecycle "Shader packs: no ${packSource}; '${shaderPack}' must already be in " +
                     "run/shaderpacks."
+        }
+
+        // Sodium casts textures to GlTexture, which NeoForge's dev-only B3D validation wrappers are not.
+        if ((sodiumAlone || irisEnabled) && project.findProperty('b3dValidationByDefault')) {
+            def clientConfig = new File(shaderRunDir, 'config/neoforge-client.toml')
+            clientConfig.parentFile.mkdirs()
+            def lines = clientConfig.isFile() ? clientConfig.readLines() : []
+            lines.removeAll { it.trim().startsWith('enableB3DValidationLayer') }
+            clientConfig.text = (['enableB3DValidationLayer = false'] + lines).join('\n') + '\n'
         }
 
         def irisConfig = new File(shaderRunDir, 'config/iris.properties')

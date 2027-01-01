@@ -45,7 +45,7 @@ final class ArmorTrims implements TextureSlots {
     /** Legs => inner layer sprite, else outer; vanilla's material override when the item is vanilla armour. */
     @Nullable
     static TextureAtlasSprite sprite(ItemStack stack, EquipmentSlot slot) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*net.minecraft.world.item.equipment.trim.ArmorTrim trim = stack.get(
                 net.minecraft.core.component.DataComponents.TRIM);
         if (trim == null) {
@@ -91,7 +91,7 @@ final class ArmorTrims implements TextureSlots {
         *///?}
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*/^* Stack without an equipment asset: no material override. ^/
     private static final net.minecraft.resources.ResourceKey<net.minecraft.world.item.equipment.EquipmentAsset>
             NO_ASSET = net.minecraft.resources.ResourceKey.create(

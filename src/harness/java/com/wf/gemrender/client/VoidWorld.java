@@ -10,9 +10,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.Difficulty;
-//? if <26.1 {
+//? if <1.21.11 {
 import net.minecraft.world.level.GameRules;
-//?}
+//?} elif <26.1 {
+/*import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.level.gamerules.GameRules;
+*///?}
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -44,12 +47,15 @@ public final class VoidWorld {
 		/*LevelSettings settings = new LevelSettings(name, GameType.SPECTATOR,
 				new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true,
 				WorldDataConfiguration.DEFAULT);
+*///?} elif >=1.21.11 {
+		/*LevelSettings settings = new LevelSettings(name, GameType.SPECTATOR, false, Difficulty.PEACEFUL,
+				true, new GameRules(FeatureFlags.DEFAULT_FLAGS), WorldDataConfiguration.DEFAULT);
 *///?} else {
 		LevelSettings settings = new LevelSettings(name, GameType.SPECTATOR, false, Difficulty.PEACEFUL,
 				true, new GameRules(), WorldDataConfiguration.DEFAULT);
 		//?}
 
-		//? if >=26.1 {
+		//? if >=1.21.11 {
 		/*Function<HolderLookup.Provider, WorldDimensions> dimensions = access -> {
 *///?} else {
 		Function<RegistryAccess, WorldDimensions> dimensions = access -> {

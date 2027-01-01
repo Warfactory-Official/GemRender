@@ -1,10 +1,14 @@
 package com.wf.gemrender.direct;
 
-//? if <26.1 {
 import com.wf.gemrender.gltf.GemRenderGltfModel;
 import net.minecraft.SharedConstants;
+//? if >=1.21.11 {
+/*import net.minecraft.client.model.animal.cow.CowModel;
+import net.minecraft.client.model.animal.pig.PigModel;
+*///?} else {
 import net.minecraft.client.model.CowModel;
 import net.minecraft.client.model.PigModel;
+//?}
 import net.minecraft.client.model.QuadrupedModel;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.server.Bootstrap;
@@ -43,10 +47,17 @@ class EntityAppearancesTest {
 
     @Test
     void typeBeforeNearestClassBeforeSuperclass() {
-        PigModel<?> pig = new PigModel<>(PigModel.createBodyLayer(CubeDeformation.NONE)
-                .bakeRoot());
-        CowModel<?> cow = new CowModel<>(CowModel.createBodyLayer()
-                .bakeRoot());
+        var pigRoot = PigModel.createBodyLayer(CubeDeformation.NONE)
+                .bakeRoot();
+        var cowRoot = CowModel.createBodyLayer()
+                .bakeRoot();
+        //? if >=1.21.11 {
+        /*var pig = new PigModel(pigRoot);
+        var cow = new CowModel(cowRoot);
+        *///?} else {
+        PigModel<?> pig = new PigModel<>(pigRoot);
+        CowModel<?> cow = new CowModel<>(cowRoot);
+        //?}
         EntityAppearance quadruped = named();
         EntityAppearance pigClass = named();
         EntityAppearance pigType = named();
@@ -70,4 +81,3 @@ class EntityAppearancesTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }
-//?}

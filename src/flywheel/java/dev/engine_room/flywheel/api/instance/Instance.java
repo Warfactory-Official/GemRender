@@ -1,19 +1,19 @@
 package dev.engine_room.flywheel.api.instance;
 
 public interface Instance {
-	InstanceType<?> type();
+    InstanceType<?> type();
 
-	InstanceHandle handle();
+    InstanceHandle handle();
 
-	default void setChanged() {
-		handle().setChanged();
-	}
+    default void setChanged() {
+        this.handle().setChanged();
+    }
 
-	default void delete() {
-		handle().setDeleted();
-	}
+    default void delete() {
+        this.handle().setDeleted();
+    }
 
-	default void setVisible(boolean visible) {
-		handle().setVisible(visible);
-	}
+    default void setVisible(boolean visible) {
+        this.handle().setVisible(visible);
+    }
 }

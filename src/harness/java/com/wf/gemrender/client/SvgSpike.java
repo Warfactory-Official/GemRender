@@ -1,6 +1,6 @@
 package com.wf.gemrender.client;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import com.wf.gemrender.GemRender;
 import com.wf.gemrender.Ids;
 import com.wf.gemrender.ui.Canvas;
@@ -371,7 +371,7 @@ import com.wf.gemrender.ui.Canvas;
 import com.wf.gemrender.vector.SvgImage;
 import com.wf.gemrender.vector.SvgImages;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
@@ -609,7 +609,11 @@ public final class SvgSpike {
 		}
 
 		@Override
-		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+		//? if >=26.1 {
+		/^public void extractRenderState(GuiGraphics graphics, int mouseX, int mouseY, float a) {
+		^///?} else {
+		public void render(GuiGraphics graphics, int mouseX, int mouseY, float a) {
+		//?}
 			Canvas canvas = Canvas.shared();
 			canvas.begin(graphics);
 			canvas.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF203040);

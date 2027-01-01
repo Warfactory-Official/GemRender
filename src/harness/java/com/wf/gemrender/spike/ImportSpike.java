@@ -71,7 +71,7 @@ public final class ImportSpike {
 						}
 						released.complete(null);
 					};
-					//? if >=26.1 {
+					//? if >=1.21.11 {
 					/*net.minecraft.client.Minecraft.getInstance().execute(release);
 					*///?} else {
 					RenderSystem.recordRenderCall(release::run);

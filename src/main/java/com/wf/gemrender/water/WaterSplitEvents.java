@@ -39,6 +39,24 @@ public final class WaterSplitEvents {
 		WaterSplit.getInstance()
 				.onAfterWeather();
 	}
+*///?} elif >=1.21.11 {
+    /*@SubscribeEvent(priority = EventPriority.LOW)
+    public static void onAfterEntities(RenderLevelStageEvent.AfterEntities event) {
+        WaterSplit.getInstance()
+                .onAfterEntities(new LevelStage(LevelStage.prepared));
+    }
+
+    @SubscribeEvent
+    public static void onAfterTranslucent(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+        WaterSplit.getInstance()
+                .onAfterTranslucent();
+    }
+
+    @SubscribeEvent
+    public static void onAfterWeather(RenderLevelStageEvent.AfterWeather event) {
+        WaterSplit.getInstance()
+                .onAfterWeather();
+    }
 *///?} else {
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
@@ -55,7 +73,7 @@ public final class WaterSplitEvents {
     }
     //?}
 
-    //? if >=1.21 <26.1 {
+    //? if >=1.21 <1.21.11 {
     private static LevelStage stageOf(RenderLevelStageEvent event) {
         return new LevelStage(event.getLevelRenderer(), event.getCamera(), event.getFrustum(),
                 event.getPoseStack(), event.getModelViewMatrix(), event.getProjectionMatrix());

@@ -5,17 +5,12 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "backend-flywheel.refmap.json",
   "client": [
-    "AbstractClientPlayerAccessor",
+    "FogRendererMixin",
     "GlCommandEncoderMixin",
     "GlStateManagerMixin",
-    "GpuDeviceAccessor",
-    "LevelRendererAccessor",
+    "LightingMixin",
     "OptionsMixin",
-    "RenderSystemMixin",
-    "light.LayerLightSectionStorageAccessor",
-    "light.LightEngineAccessor",
-    "light.SkyDataLayerStorageMapAccessor",
-    "light.SkyLightSectionStorageMixin"
+    "RenderSystemMixin"
   ],
   "injectors": {
     "defaultRequire": 1

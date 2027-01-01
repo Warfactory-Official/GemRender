@@ -1,16 +1,16 @@
 package dev.engine_room.flywheel.impl;
 
-import dev.engine_room.flywheel.api.internal.DependencyInjection;
+import dev.engine_room.flywheel.lib.internal.DependencyInjection;
 import net.minecraft.client.multiplayer.ClientLevel;
 
 public interface FlwImplXplat {
-	FlwImplXplat INSTANCE = DependencyInjection.load(FlwImplXplat.class, "dev.engine_room.flywheel.impl.FlwImplXplatImpl");
+    FlwImplXplat INSTANCE = DependencyInjection.load(FlwImplXplat.class, "dev.engine_room.flywheel.impl.FlwImplXplatImpl");
 
-	boolean isModLoaded(String modId);
+    boolean isModLoaded(String modId);
 
-	void dispatchReloadLevelRendererEvent(ClientLevel level);
+    void dispatchReloadLevelRendererEvent(ClientLevel level);
 
-	String getVersionStr();
+    String getVersionStr();
 
-	FlwConfig getConfig();
+    FlwConfig getConfig();
 }

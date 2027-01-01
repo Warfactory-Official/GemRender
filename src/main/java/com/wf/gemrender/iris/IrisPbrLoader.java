@@ -20,7 +20,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.server.packs.resources.ResourceManager;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import org.lwjgl.opengl.GL11C;
 *///?}
 
@@ -105,7 +105,7 @@ final class IrisPbrLoader {
     }
 
     private static DynamicTexture texture(NativeImage image) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return new DynamicTexture(() -> "GemRender LabPBR", image);
         *///?} else {
         return new DynamicTexture(image);
@@ -113,7 +113,7 @@ final class IrisPbrLoader {
     }
 
     private static int id(AbstractTexture texture) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return com.wf.gemrender.render.Vanilla.textureId(texture.getTexture());
         *///?} else {
         return texture.getId();
@@ -131,7 +131,7 @@ final class IrisPbrLoader {
     private static void acceptUploaded(int id, int width, int height, PBRTextureConsumer consumer) {
         try (NativeImage sheet = new NativeImage(width, height, false)) {
             GlStateManager._bindTexture(id);
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH, 0);
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS, 0);
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS, 0);

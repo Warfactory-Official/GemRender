@@ -139,7 +139,7 @@ public final class ParticleRegion implements AutoCloseable {
         if (level == null || !VisualizationManager.supportsVisualization(level)) {
             return;
         }
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*Vec3 cam = mc.gameRenderer.getMainCamera().position();
         *///?} else {
         Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();

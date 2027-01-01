@@ -6,9 +6,7 @@ import com.wf.gemrender.GemRender;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-//? if <26.1 {
 import net.minecraft.client.gui.GuiGraphics;
-//?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 //? if neoforge {
@@ -78,11 +76,7 @@ public final class SpikeHud {
 	}
 	//?}
 
-	//? if >=26.1 {
-	/*public static void render(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
-	*///?} else {
 	public static void render(GuiGraphics graphics) {
-	//?}
 		List<String> what = lines;
 		Minecraft mc = Minecraft.getInstance();
 		if (what.isEmpty() || mc.options.hideGui) {
@@ -130,17 +124,6 @@ public final class SpikeHud {
 		}
 	}
 
-	//? if >=26.1 {
-	/*private static void draw(net.minecraft.client.gui.GuiGraphicsExtractor graphics, Font font,
-			String text, int x, int y, int color) {
-		graphics.text(font, text, x, y, color, false);
-	}
-
-	private static void draw(net.minecraft.client.gui.GuiGraphicsExtractor graphics, Font font,
-			FormattedCharSequence text, int x, int y, int color) {
-		graphics.text(font, text, x, y, color, false);
-	}
-*///?} else {
 	private static void draw(GuiGraphics graphics, Font font, String text,
 			int x, int y, int color) {
 		graphics.drawString(font, text, x, y, color, false);
@@ -150,6 +133,5 @@ public final class SpikeHud {
 			FormattedCharSequence text, int x, int y, int color) {
 		graphics.drawString(font, text, x, y, color, false);
 	}
-	//?}
 
 }

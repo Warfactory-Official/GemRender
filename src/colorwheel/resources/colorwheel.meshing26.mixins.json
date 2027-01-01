@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.djefrey.colorwheel.mixin.meshing26",
+  "plugin": "dev.djefrey.colorwheel.ClrwlMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "client": [
+    "FogUniformMixin",
+    "MeshEmitterManagerMixin",
+    "MeshEmitterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

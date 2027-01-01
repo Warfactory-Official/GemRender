@@ -31,6 +31,29 @@ abstract class LevelRendererMixin {
                         deltaTracker.getGameTimeDeltaPartialTick(false));
     }
 }
+*///?} elif >=1.21.11 {
+/*import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.LevelRenderer;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+
+/^* The chunk-load hook is ClientLevelMixin's here. ^/
+@Mixin(LevelRenderer.class)
+abstract class LevelRendererMixin {
+    @Inject(method = "renderLevel", at = @At("HEAD"))
+    private void gemrender$beginLights(GraphicsResourceAllocator resourceAllocator, DeltaTracker deltaTracker,
+                                       boolean renderOutline, Camera camera, Matrix4f modelViewMatrix,
+                                       Matrix4f projectionMatrix, Matrix4f cullingProjectionMatrix,
+                                       GpuBufferSlice terrainFog, Vector4f fogColor, boolean shouldRenderSky,
+                                       CallbackInfo ci) {
+        LightFrame.getInstance()
+                .begin(camera.position(), new Matrix4f(modelViewMatrix), new Matrix4f(projectionMatrix),
+                        deltaTracker.getGameTimeDeltaPartialTick(false));
+    }
+}
 *///?} elif >=1.21 {
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;

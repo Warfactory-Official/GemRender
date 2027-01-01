@@ -1,12 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
+- Minecraft 1.21.11 on NeoForge and Fabric. Flywheel has no 1.21.11 release, so Create Fly's port is built into the jar
+  as `flywheel` 1.0.6-mc1.21.11 (MIT notice in `META-INF/NOTICE-flywheel.md`). Water and clouds sort against
+  order-independent transparency as on 1.21.1. Not on 1.21.11, as on 26.1: scene effects, lens, camera medium, fog and
+  glow outlines on the direct path. Golem Core, if installed, must be 1.0.10+.
+- 1.21.11 and 26.1: Colorwheel 1.3.3 (djefrey, LGPL-3.0; 26.1/dev plus 1.3.3's fixes, backported to 1.21.11) is
+  included, so Flywheel instances draw through Iris shader packs, packs without Colorwheel programs too (fallback mode,
+  with a chat warning). 26.1 nests it as its own jar, so an installed or newer Colorwheel replaces it. Without Iris it
+  does nothing. Needs Iris 1.10.8+; `-Dgemrender.colorwheel=false` turns it off. Notice:
+  `META-INF/NOTICE-colorwheel.md`.
+- Fix (26.1): light shafts ran at full strength by day and vanished at night.
+- Fix (26.1): worn armour follows the wearer's pose and draws once, with its glint; volumes no longer draw black.
+- Fix (26.1, forced water split): no fallback to instancing when a mod gives the main render target a stencil.
+- GPU paths (sheet compression, light grid, palette compose, volume fields, direct culling and multi-draw) run on a
+  3.x context that has the extensions. NVIDIA gives vanilla and NeoForge 21.11+ exactly the 3.x asked for.
 - Direct blended level draws (visors, windscreens) sort against stained glass and water in Fancy and Fabulous (was: drawn
-  over both).
+  over both). Not on 26.1.
 - Shader packs whose translucent entity program does not blend (Photon): blended direct draws use the pack's hand-water /
   water program (were opaque). Blended hand draws likewise.
-- `CoveredSkins.of(wearer, skin, slim)`: player skin without the texels under worn armour.
+- `CoveredSkins.of(wearer, skin, slim)`: player skin without the texels under worn armour. 26.1: the skin unchanged.
 - Order-independent transparency is drawn after block entities (was: before them), so it sorts against their depth.
 - Dynamic lights work under Iris shader packs (were off): block light level + tint in the pack's own programs, Colorwheel
   included. `Lights.shading()` stays true. Voxy LOD terrain unlit under a pack.

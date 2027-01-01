@@ -106,7 +106,7 @@ public final class LightFrame {
         grid = new LightGrid(LightGridCompute.probe());
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*public void begin(Vec3 eye, Matrix4f view, Matrix4f projection, float partialTick) {
     *///?} else {
     public void begin(Camera camera, Matrix4f view, Matrix4f projection, float partialTick) {
@@ -130,7 +130,7 @@ public final class LightFrame {
             provider.collect(sink, partialTick);
         }
 
-        //? if <26.1 {
+        //? if <1.21.11 {
         Vec3 eye = camera.getPosition();
         //?}
         frustum.set(viewProjection.set(projection).mul(view));
@@ -222,8 +222,8 @@ public final class LightFrame {
     }
 
     /** Vanilla sky light factor 0.2..1 -> 0..1. */
-    private static float skyBrightness(float partialTick) {
-        //? if >=26.1 {
+    static float skyBrightness(float partialTick) {
+        //? if >=1.21.11 {
         /*float darken = Minecraft.getInstance().gameRenderer.getMainCamera().attributeProbe()
                 .getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR, partialTick);
         *///?} else {

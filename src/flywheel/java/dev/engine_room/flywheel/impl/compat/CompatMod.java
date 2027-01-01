@@ -3,15 +3,15 @@ package dev.engine_room.flywheel.impl.compat;
 import dev.engine_room.flywheel.impl.FlwImplXplat;
 
 public enum CompatMod {
-	EMBEDDIUM("embeddium"),
-	IRIS("iris"),
-	SODIUM("sodium");
+    IRIS("iris"),
+    SODIUM("sodium"),
+    SCALABLELUX("scalablelux");
 
-	public final String id;
-	public final boolean isLoaded;
+    public final String id;
+    public final boolean isLoaded;
 
-	CompatMod(String modId) {
-		id = modId;
-		isLoaded = FlwImplXplat.INSTANCE.isModLoaded(modId);
-	}
+    CompatMod(String modId) {
+        id = modId;
+        isLoaded = FlwImplXplat.INSTANCE.isModLoaded(modId);
+    }
 }

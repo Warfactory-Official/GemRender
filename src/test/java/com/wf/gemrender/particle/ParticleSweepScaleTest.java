@@ -94,7 +94,7 @@ class ParticleSweepScaleTest {
 		}
 
 		// 26.1 renamed LevelHeightAccessor#getMinBuildHeight to getMinY.
-		//? if >=26.1 {
+		//? if >=1.21.11 {
 		/*@Override
 		public int getMinY() {
 			return -64;

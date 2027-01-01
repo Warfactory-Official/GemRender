@@ -14,18 +14,17 @@ import net.minecraft.world.level.chunk.LevelChunk;
 
 @Mixin(LevelChunk.class)
 abstract class LevelChunkMixin {
-	@Shadow
-	@Final
-	Level level;
+    @Shadow
+    @Final
+    private Level level;
 
-	@Inject(method = "setBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
-			at = @At(value = "INVOKE_ASSIGN", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
-	private void flywheel$onBlockEntityAdded(BlockEntity blockEntity, CallbackInfo ci) {
-		VisualizationManager manager = VisualizationManager.get(level);
-		if (manager == null) {
-			return;
-		}
+    @Inject(method = "setBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;)V", at = @At(value = "INVOKE_ASSIGN", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
+    private void flywheel$onBlockEntityAdded(BlockEntity blockEntity, CallbackInfo ci) {
+        VisualizationManager manager = VisualizationManager.get(level);
+        if (manager == null) {
+            return;
+        }
 
-		manager.blockEntities().queueAdd(blockEntity);
-	}
+        manager.blockEntities().queueAdd(blockEntity);
+    }
 }

@@ -169,6 +169,9 @@ public abstract class GemRenderEntityVisual<T extends Entity> extends ComponentE
         // 26.1 hands visuals the extracted camera state, not the Camera. Same Vec3, same frame.
         //? if >=26.1 {
 		/*var camera = ctx.cameraRenderState().pos;
+        *///?} elif >=1.21.11 {
+        /*var camera = ctx.camera()
+                .position();
         *///?} else {
         var camera = ctx.camera()
                 .getPosition();

@@ -13,36 +13,25 @@ import dev.engine_room.flywheel.lib.util.ResourceUtil;
 import dev.engine_room.flywheel.lib.util.ShadersModHelper;
 
 public final class Backends {
-	/**
-	 * Use GPU instancing to render everything.
-	 */
-	public static final Backend INSTANCING = SimpleBackend.builder()
-			.engineFactory(level -> new EngineImpl(level, new InstancedDrawManager(InstancingPrograms.get()), 256))
-			.priority(500)
-			.supported(() -> GlCompat.SUPPORTS_INSTANCING && InstancingPrograms.allLoaded() && !ShadersModHelper.isShaderPackInUse())
-			.register(ResourceUtil.rl("instancing"));
+    /**
+     * Use GPU instancing to render everything.
+     */
+    public static final Backend INSTANCING = SimpleBackend.builder()
+        .engineFactory((level) -> new EngineImpl(level, new InstancedDrawManager(InstancingPrograms.get()), 256)).priority(500)
+        .supported(() -> GlCompat.SUPPORTS_INSTANCING && InstancingPrograms.allLoaded() && !ShadersModHelper.isShaderPackInUse())
+        .register(ResourceUtil.rl("instancing"));
+    /**
+     * Use Compute shaders to cull instances.
+     */
+    public static final Backend INDIRECT = SimpleBackend.builder()
+        .engineFactory((level) -> new EngineImpl(level, new IndirectDrawManager(IndirectPrograms.get()), 256))
+        .priority(() -> GlCompat.DRIVER == Driver.INTEL ? 1 : 1000)
+        .supported(() -> GlCompat.SUPPORTS_INDIRECT && IndirectPrograms.allLoaded() && !ShadersModHelper.isShaderPackInUse())
+        .register(ResourceUtil.rl("indirect"));
 
-	/**
-	 * Use Compute shaders to cull instances.
-	 */
-	public static final Backend INDIRECT = SimpleBackend.builder()
-			.engineFactory(level -> new EngineImpl(level, new IndirectDrawManager(IndirectPrograms.get()), 256))
-			.priority(() -> {
-				// Read from GlCompat in these provider because loading GlCompat
-				// at the same time the backends are registered causes GlCapabilities to be null.
-				if (GlCompat.DRIVER == Driver.INTEL) {
-					// Intel has very poor performance with indirect rendering, and on top of that has graphics bugs
-					return 1;
-				} else {
-					return 1000;
-				}
-			})
-			.supported(() -> GlCompat.SUPPORTS_INDIRECT && IndirectPrograms.allLoaded() && !ShadersModHelper.isShaderPackInUse())
-			.register(ResourceUtil.rl("indirect"));
+    private Backends() {
+    }
 
-	private Backends() {
-	}
-
-	public static void init() {
-	}
+    public static void init() {
+    }
 }

@@ -7,42 +7,42 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.world.level.Level;
 
 public abstract class AbstractVisual implements Visual {
-	/**
-	 * The visualization context used to construct this visual.
-	 * <br>
-	 * Useful for passing to child visuals.
-	 */
-	protected final VisualizationContext visualizationContext;
-	protected final Level level;
+    /**
+     * The visualization context used to construct this visual.
+     * <br>
+     * Useful for passing to child visuals.
+     */
+    protected final VisualizationContext visualizationContext;
+    protected final Level level;
 
-	protected boolean deleted = false;
+    protected boolean deleted = false;
 
-	public AbstractVisual(VisualizationContext ctx, Level level, float partialTick) {
-		this.visualizationContext = ctx;
-		this.level = level;
-	}
+    public AbstractVisual(VisualizationContext ctx, Level level, float partialTick) {
+        this.visualizationContext = ctx;
+        this.level = level;
+    }
 
-	@Override
-	public void update(float partialTick) {
-	}
+    @Override
+    public void update(float partialTick) {
+    }
 
     protected abstract void _delete();
 
-	protected InstancerProvider instancerProvider() {
-		return visualizationContext.instancerProvider();
-	}
+    protected InstancerProvider instancerProvider() {
+        return visualizationContext.instancerProvider();
+    }
 
-	protected Vec3i renderOrigin() {
-		return visualizationContext.renderOrigin();
-	}
+    protected Vec3i renderOrigin() {
+        return visualizationContext.renderOrigin();
+    }
 
-	@Override
-	public final void delete() {
-		if (deleted) {
-			return;
-		}
+    @Override
+    public final void delete() {
+        if (deleted) {
+            return;
+        }
 
-		_delete();
-		deleted = true;
-	}
+        _delete();
+        deleted = true;
+    }
 }

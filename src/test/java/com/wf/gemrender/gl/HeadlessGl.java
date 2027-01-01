@@ -67,6 +67,10 @@ public final class HeadlessGl implements AutoCloseable {
 		return new HeadlessGl(window);
 	}
 
+	public long window() {
+		return window;
+	}
+
 	public int computeProgram(String source) {
 		int shader = glCreateShader(GL_COMPUTE_SHADER);
 		glShaderSource(shader, source);

@@ -1,6 +1,6 @@
 package com.wf.gemrender.direct;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import net.minecraft.client.model.geom.ModelPart;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;

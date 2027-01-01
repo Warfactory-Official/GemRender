@@ -10,11 +10,11 @@ import net.minecraft.world.level.entity.LevelEntityGetter;
 
 @Mixin(Level.class)
 abstract class LevelMixin implements LevelExtension {
-	@Shadow
-	protected abstract LevelEntityGetter<Entity> getEntities();
+    @Shadow
+    protected abstract LevelEntityGetter<Entity> getEntities();
 
-	@Override
-	public Iterable<Entity> flywheel$getAllLoadedEntities() {
-		return getEntities().getAll();
-	}
+    @Override
+    public Iterable<Entity> flywheel$getAllLoadedEntities() {
+        return getEntities().getAll();
+    }
 }

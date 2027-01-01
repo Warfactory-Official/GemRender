@@ -15,16 +15,16 @@ import net.minecraft.world.level.LightLayer;
 
 @Mixin(ClientChunkCache.class)
 abstract class ClientChunkCacheMixin {
-	@Shadow
-	@Final
-	ClientLevel level;
+    @Shadow
+    @Final
+    private ClientLevel level;
 
-	@Inject(method = "onLightUpdate", at = @At("HEAD"))
-	private void flywheel$onLightUpdate(LightLayer layer, SectionPos pos, CallbackInfo ci) {
-		var manager = VisualizationManagerImpl.get(level);
+    @Inject(method = "onLightUpdate", at = @At("HEAD"))
+    private void flywheel$onLightUpdate(LightLayer layer, SectionPos pos, CallbackInfo ci) {
+        var manager = VisualizationManagerImpl.get(level);
 
-		if (manager != null) {
-			manager.onLightUpdate(pos, layer);
-		}
-	}
+        if (manager != null) {
+            manager.onLightUpdate(pos, layer);
+        }
+    }
 }

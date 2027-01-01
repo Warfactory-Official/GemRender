@@ -15,31 +15,27 @@ import net.minecraft.world.level.block.state.BlockState;
 
 @Mixin(LevelRenderer.class)
 abstract class LevelRendererMixin {
-	@Shadow
-	private ClientLevel level;
+    @Shadow
+    private ClientLevel level;
 
-	/**
-	 * This gets called when a block is marked for rerender by vanilla.
-	 */
-	@Inject(method = "setBlockDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", at = @At("TAIL"))
-	private void flywheel$checkUpdate(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
-		VisualizationManager manager = VisualizationManager.get(level);
-		if (manager == null) {
-			return;
-		}
+    @Inject(method = "setBlockDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", at = @At("TAIL"))
+    private void flywheel$checkUpdate(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
+        VisualizationManager manager = VisualizationManager.get(level);
+        if (manager == null) {
+            return;
+        }
 
-		BlockEntity blockEntity = level.getBlockEntity(pos);
-		if (blockEntity == null) {
-			return;
-		}
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (blockEntity == null) {
+            return;
+        }
 
-		var blockEntities = manager.blockEntities();
-		if (oldState != newState) {
-			blockEntities.queueRemove(blockEntity);
-			blockEntities.queueAdd(blockEntity);
-		} else {
-			// I don't think this is possible to reach in vanilla
-			blockEntities.queueUpdate(blockEntity);
-		}
-	}
+        var blockEntities = manager.blockEntities();
+        if (oldState != newState) {
+            blockEntities.queueRemove(blockEntity);
+            blockEntities.queueAdd(blockEntity);
+        } else {
+            blockEntities.queueUpdate(blockEntity);
+        }
+    }
 }

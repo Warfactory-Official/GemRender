@@ -12,7 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 public record DirectMaterial(ResourceLocation texture, Mode mode, float alphaCutoff, boolean doubleSided, int bands) {
-    public static final ResourceLocation WHITE = Ids.vanilla("textures/misc/white.png");
+    // Vanilla dropped its white.png after 1.21.1.
+    public static final ResourceLocation WHITE = Ids.of(GemRender.MOD_ID, "textures/misc/white.png");
 
     @Nullable
     public static DirectMaterial of(Material material) {

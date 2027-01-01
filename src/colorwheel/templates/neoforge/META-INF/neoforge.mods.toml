@@ -1,0 +1,59 @@
+# Colorwheel's jar nested in GemRender. Its Iris dependency is optional, so GemRender still starts without Iris:
+# ClrwlPresence turns every Colorwheel mixin and entrypoint off then.
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "LGPL-3.0-only"
+issueTrackerURL = "https://github.com/djefrey/Colorwheel/issues"
+
+[[mods]]
+modId = "colorwheel"
+version = "${version}"
+displayName = "Colorwheel"
+displayURL = "https://djefrey.github.io/colorwheel/"
+logoFile = "colorwheel.png"
+authors = "djefrey"
+description = '''Allows you to use Iris Shaders with Flywheel. Built from Colorwheel 26.1/dev and bundled with GemRender; see META-INF/NOTICE-colorwheel.md.'''
+
+[[mixins]]
+config = "colorwheel.mixins.json"
+
+[[mixins]]
+config = "colorwheel.meshing26.mixins.json"
+
+[[mixins]]
+config = "colorwheel.neoforge.mixins.json"
+
+[[dependencies.colorwheel]]
+modId = "neoforge"
+type = "required"
+versionRange = "${platform_version_range}"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "flywheel"
+type = "optional"
+versionRange = "${flywheel_version_range}"
+ordering = "BEFORE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "iris"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.colorwheel]]
+modId = "colorwheel_patcher"
+type = "optional"
+versionRange = "[1.0.0,)"
+ordering = "NONE"
+side = "CLIENT"

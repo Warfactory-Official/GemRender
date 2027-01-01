@@ -137,7 +137,7 @@ final class DirectTextures {
         }
         boolean blur = false;
         boolean clamp = false;
-        //? if <26.1 {
+        //? if <1.21.11 {
         try {
             net.minecraft.client.resources.metadata.texture.TextureMetadataSection meta = resource.get()
                     .metadata()

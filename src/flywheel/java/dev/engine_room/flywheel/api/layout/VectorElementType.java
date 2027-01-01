@@ -5,8 +5,8 @@ import org.jetbrains.annotations.Range;
 
 @ApiStatus.NonExtendable
 public non-sealed interface VectorElementType extends ElementType {
-	ValueRepr repr();
+    ValueRepr repr();
 
-	@Range(from = 2, to = 4)
-	int size();
+    @Range(from = 2L, to = 4L)
+    int size();
 }

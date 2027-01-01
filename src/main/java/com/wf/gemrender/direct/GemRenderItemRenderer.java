@@ -17,11 +17,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.HashMap;
 import java.util.Map;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 //?}
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import java.util.function.Consumer;
 
 import org.joml.Vector3f;
@@ -91,7 +91,7 @@ import net.minecraft.client.renderer.special.SpecialModelRenderer;
  * <p>{@code base} is an ordinary block/item model, used only for the display transforms and the
  * particle texture; the geometry drawn is GemRender's.
  */
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*public class GemRenderItemRenderer implements SpecialModelRenderer<ItemStack> {
  *///?} else {
 public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
@@ -110,7 +110,7 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 
     private final AnimationBlend blend = new AnimationBlend();
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	/*public GemRenderItemRenderer(ItemAppearance appearance) {
 		this.appearance = appearance;
 	}
@@ -186,7 +186,7 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
         };
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	/*// The id the item model JSON names this renderer's TYPE by. One per mod, not one per model: the
 	// model is chosen by the "key" field inside it, which is what REGISTRY is keyed on.
 	public static final ResourceLocation TYPE_ID = Ids.of(GemRender.MOD_ID,
@@ -204,7 +204,8 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 
 	// hasFoil: glint from ItemAppearance.glint, as on every version. outlineColor ignored: no outline
 	// buffer to write into.
-	@Override
+	//? if >=26.1 {
+	/^@Override
 	public void submit(@Nullable ItemStack stack, PoseStack pose, SubmitNodeCollector collector,
 			int light, int overlay, boolean hasFoil, int outlineColor) {
 		if (stack == null) {
@@ -212,6 +213,16 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 		}
 		draw(stack, DirectRenderer.itemContext(), pose, light, overlay);
 	}
+	^///?} else {
+	@Override
+	public void submit(@Nullable ItemStack stack, ItemDisplayContext context, PoseStack pose,
+			SubmitNodeCollector collector, int light, int overlay, boolean hasFoil, int outlineColor) {
+		if (stack == null) {
+			return;
+		}
+		draw(stack, context, pose, light, overlay);
+	}
+	//?}
 
 	// Cell vanilla sizes the GUI slot / oversize check from: [0,1]^3, before the translate(-0.5) #draw undoes. An
 	// asset overflowing it is clipped to its GuiItemAtlas slot on 26.1 (no clip on 1.20.1 / 1.21.1); fit via
@@ -226,7 +237,11 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 
 	// The data half of registration: an item model of type gemrender:model carries the key, and this
 	// resolves it to the renderer registered under that name during client setup.
-	public record Unbaked(ResourceLocation key) implements SpecialModelRenderer.Unbaked<ItemStack> {
+	//? if >=26.1 {
+	/^public record Unbaked(ResourceLocation key) implements SpecialModelRenderer.Unbaked<ItemStack> {
+	^///?} else {
+	public record Unbaked(ResourceLocation key) implements SpecialModelRenderer.Unbaked {
+	//?}
 		public static final MapCodec<Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance
 				.group(ResourceLocation.CODEC.fieldOf("key")
 						.forGetter(Unbaked::key))
@@ -253,7 +268,7 @@ public class GemRenderItemRenderer extends BlockEntityWithoutLevelRenderer {
 	}
 	*///?}
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     @Override
     public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose,
                              MultiBufferSource buffers, int light, int overlay) {

@@ -220,7 +220,7 @@ final class LightOccupancy {
     }
 
     private static boolean solid(BlockState state, ClientLevel level, BlockPos pos) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return state.isSolidRender();
         *///?} else {
         return state.isSolidRender(level, pos);

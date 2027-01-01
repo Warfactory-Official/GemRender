@@ -1,6 +1,6 @@
 package com.wf.gemrender.render;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 *///?} else {
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -12,8 +12,22 @@ import org.joml.Matrix4f;
 
 public final class LevelStage {
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private final ChunkSectionsToRender chunkSections;
+
+    /^* Where Sodium's translucent terrain pass draws while the split's prepass replays it; null otherwise. ^/
+    @org.jetbrains.annotations.Nullable
+    public static com.mojang.blaze3d.pipeline.RenderTarget terrainCapture;
+
+    //? if <26.1 {
+    /^* This frame's translucent draws, captured by {@code mixin.LevelRendererFrameMixin}: no event carries them. ^/
+    @org.jetbrains.annotations.Nullable
+    public static ChunkSectionsToRender prepared;
+
+    /^* Where the vanilla cloud renderer draws while the split captures cloud depth; null otherwise. ^/
+    @org.jetbrains.annotations.Nullable
+    public static com.mojang.blaze3d.pipeline.RenderTarget cloudCapture;
+    //?}
 
     public LevelStage(ChunkSectionsToRender chunkSections) {
         this.chunkSections = chunkSections;

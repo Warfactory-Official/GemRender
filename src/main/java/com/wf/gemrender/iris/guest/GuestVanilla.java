@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.opengl.Uniform;
 import com.wf.gemrender.direct.DirectVanilla;
@@ -31,14 +31,16 @@ final class GuestVanilla {
     private GuestVanilla() {
     }
 
-    //? if >=26.1 {
-    /*// Iris binds white over units 1 and 2 unless the draw brought these.
+    //? if >=1.21.11 {
+    /*//? if >=26.1 {
+    /^// Iris binds white over units 1 and 2 unless the draw brought these.
     private static final HashMap<String, Object> SAMPLERS = new HashMap<>();
 
     static {
         SAMPLERS.put("Sampler1", null);
         SAMPLERS.put("Sampler2", null);
     }
+    ^///?}
 
     record Frame(GpuBufferSlice transforms) {
     }
@@ -55,7 +57,11 @@ final class GuestVanilla {
                 .getTextureManager()
                 .getTexture(texture);
         pipeline.onSetAlbedoTex(albedo.getTextureView());
-        shader.iris$setupState((HashMap) SAMPLERS, albedo.getTextureView());
+        //? if >=26.1 {
+        /^shader.iris$setupState((HashMap) SAMPLERS, albedo.getTextureView());
+        ^///?} else {
+        shader.iris$setupState(albedo.getTextureView());
+        //?}
         DirectVanilla.bindTexture(0, texture);
         DirectVanilla.bindLightAndOverlay(1, 2);
         block(shader, "DynamicTransforms", frame.transforms());
@@ -146,7 +152,7 @@ final class GuestVanilla {
     }
     //?}
 
-    //? if >=1.21 && <26.1 {
+    //? if >=1.21 && <1.21.11 {
     static void apply(IrisRenderingPipeline pipeline, ExtendedShader shader, Frame frame, ResourceLocation texture) {
         RenderSystem.setShaderTexture(0, texture);
         shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, frame.modelView(), frame.projection(), frame.window());

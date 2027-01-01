@@ -189,6 +189,9 @@ public final class GltfVisual extends AbstractVisual implements EffectVisual<Glt
 
 		//? if >=26.1 {
 		/*Vec3 camera = ctx.cameraRenderState().pos;
+*///?} elif >=1.21.11 {
+		/*Vec3 camera = ctx.camera()
+				.position();
 *///?} else {
 		Vec3 camera = ctx.camera()
 				.getPosition();

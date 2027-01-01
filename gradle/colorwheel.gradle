@@ -1,0 +1,247 @@
+// Colorwheel built from src/colorwheel (backported from Colorwheel 26.1/dev, see src/colorwheel/NOTICE.md), on the
+// nodes with a colorwheel_vendored_version. Applied by build.gradle and build.fabric.gradle, after flywheel-fabric.
+//
+// Two shapes, following Flywheel. Where Flywheel is vendored, Colorwheel is compiled into GemRender's jar and declared
+// as the `colorwheel` mod (on Fabric by a nested metadata-only stub). Where upstream Flywheel is nested, Colorwheel is
+// built into a jar of its own and nested the same way, so an installed or newer Colorwheel takes its place.
+
+if (colorwheel_vendored_version.isEmpty()) {
+    return
+}
+
+def vendored = flywheel_vendored.toBoolean()
+def fabric = loader == 'fabric'
+def version = colorwheel_vendored_version
+
+// The Fabric build has no source sets for it yet.
+sourceSets.maybeCreate('colorwheel')
+
+// The meshing hooks differ between upstream Flywheel 1.0.7's bufferer and the vendored engine's.
+if (vendored) {
+    ['dev/djefrey/colorwheel/mixin/meshing26/**', 'dev/djefrey/colorwheel/accessors/flw/Mesh*'].each {
+        sourceSets.colorwheel.java.exclude it
+    }
+    sourceSets.colorwheel.resources.exclude 'colorwheel.meshing26.mixins.json', 'colorwheel.neoforge.mixins.json'
+} else {
+    ['dev/djefrey/colorwheel/mixin/vendored/**', 'dev/djefrey/colorwheel/vendored/**'].each {
+        sourceSets.colorwheel.java.exclude it
+    }
+    sourceSets.colorwheel.resources.exclude 'colorwheel.vendored.mixins.json'
+}
+if (vendored || fabric) {
+    sourceSets.colorwheel.java.exclude 'dev/djefrey/colorwheel/neoforge/mixin/**'
+}
+
+tasks.named('processColorwheelResources', ProcessResources) {
+    filesMatching('*.mixins.json') {
+        filter { String line -> line.replace('"JAVA_17"', "\"JAVA_${java_version}\"") }
+    }
+}
+
+// The LGPL (with the GPL it extends) and the source notice travel with every jar holding Colorwheel.
+def notices = { Jar jar ->
+    jar.from(rootProject.file('src/colorwheel/LICENSE')) {
+        into 'META-INF'
+        rename { 'LICENSE-colorwheel' }
+    }
+    // The nested jar has no other copy of the GPL.
+    if (jar.name == 'colorwheelJar') {
+        jar.from(rootProject.file('LICENSE')) {
+            into 'META-INF'
+            rename { 'LICENSE-GPL-3.0' }
+        }
+    }
+    jar.from(rootProject.file('src/colorwheel/NOTICE.md')) {
+        into 'META-INF'
+        rename { 'NOTICE-colorwheel.md' }
+    }
+}
+tasks.withType(Jar).matching { it.name in ['jar', 'sourcesJar', 'colorwheelJar', 'colorwheelStubJar'] }.configureEach {
+    notices(it)
+}
+
+// Metadata for the nested jar, expanded from src/colorwheel/templates.
+def nestedMetadata = { String template ->
+    def task = tasks.register('generateColorwheelMetadata', ProcessResources) {
+        from rootProject.file("src/colorwheel/templates/${template}")
+        into layout.buildDirectory.dir('generated/colorwheelMetadata')
+        def tokens = [
+                version                 : version,
+                java_version            : java_version,
+                minecraft_version_range : minecraft_version_range,
+                loader_version_range    : loader_version_range,
+                platform_version_range  : platform_version_range,
+                flywheel_version_range  : project.findProperty('flywheel_mod_version_range') ?: flywheel_version_range,
+        ]
+        inputs.properties tokens
+        expand tokens
+    }
+    task
+}
+
+if (fabric) {
+    sourceSets {
+        colorwheel {
+            // The Fabric flywheel script has already put the vendored engine on main's classpath.
+            compileClasspath += sourceSets.main.compileClasspath
+            runtimeClasspath += sourceSets.main.compileClasspath
+        }
+        colorwheelFabric {
+            compileClasspath += colorwheel.compileClasspath + colorwheel.output
+            runtimeClasspath += colorwheel.runtimeClasspath + colorwheel.output
+        }
+        main {
+            compileClasspath += sourceSets.colorwheelFabric.output
+            runtimeClasspath += sourceSets.colorwheel.output + sourceSets.colorwheelFabric.output
+        }
+        harness {
+            compileClasspath += sourceSets.colorwheel.output + sourceSets.colorwheelFabric.output
+            runtimeClasspath += sourceSets.colorwheel.output + sourceSets.colorwheelFabric.output
+        }
+        test {
+            compileClasspath += sourceSets.colorwheelFabric.output
+            runtimeClasspath += sourceSets.colorwheelFabric.output
+        }
+    }
+    dependencies {
+        // Transitive, for the ANTLR types its API exposes; Iris ships all of it at runtime.
+        colorwheelCompileOnly "io.github.douira:glsl-transformer:${glsl_transformer_version}"
+    }
+    // The Fabric layer's ClrwlXplat service replaces the NeoForge one.
+    sourceSets.colorwheel.java.exclude 'dev/djefrey/colorwheel/neoforge/**'
+    sourceSets.colorwheel.resources.exclude 'META-INF/services/**', 'colorwheel.neoforge.mixins.json'
+    if (vendored) {
+        sourceSets.colorwheelFabric.java.exclude 'dev/djefrey/colorwheel/fabric/mixin/**'
+        sourceSets.colorwheelFabric.resources.exclude 'colorwheel.fabric.mixins.json'
+    }
+
+    tasks.named('processColorwheelFabricResources', ProcessResources) {
+        filesMatching('*.mixins.json') {
+            filter { String line -> line.replace('"JAVA_17"', "\"JAVA_${java_version}\"") }
+        }
+    }
+
+    if (vendored) {
+        def stubDir = layout.buildDirectory.dir('generated/colorwheelStub')
+        def stubMetadata = tasks.register('generateColorwheelStubMetadata') {
+            inputs.property 'version', version
+            outputs.dir stubDir
+            doLast {
+                def dir = stubDir.get().asFile
+                dir.mkdirs()
+                new File(dir, 'fabric.mod.json').text = """{
+  "schemaVersion": 1,
+  "id": "colorwheel",
+  "version": "${version}",
+  "name": "Colorwheel (vendored in GemRender)",
+  "description": "Colorwheel, backported to this Minecraft version and compiled into GemRender. This entry only declares the id; the code ships in GemRender's jar.",
+  "authors": ["djefrey"],
+  "license": "LGPL-3.0-only",
+  "environment": "client",
+  "recommends": { "flywheel": ">=${flywheel_vendored_version}" }
+}
+"""
+            }
+        }
+        def stubJar = tasks.register('colorwheelStubJar', Jar) {
+            archiveBaseName = 'colorwheel'
+            archiveVersion = version
+            destinationDirectory = layout.buildDirectory.dir('colorwheelStub')
+            from stubMetadata
+        }
+        tasks.named('jar', Jar) {
+            from sourceSets.colorwheel.output
+            from sourceSets.colorwheelFabric.output
+            from(stubJar) {
+                into 'META-INF/jars'
+            }
+        }
+        dependencies {
+            runtimeOnly files(stubJar)
+        }
+    } else {
+        sourceSets.colorwheelFabric.resources.srcDir nestedMetadata('fabric')
+        def nestedJar = tasks.register('colorwheelJar', Jar) {
+            archiveBaseName = 'colorwheel-fabric'
+            archiveVersion = version
+            destinationDirectory = layout.buildDirectory.dir('colorwheel')
+            from sourceSets.colorwheel.output
+            from sourceSets.colorwheelFabric.output
+        }
+        // Listed under "jars" in GemRender's fabric.mod.json: Loom's `include` takes only module components.
+        tasks.named('jar', Jar) {
+            from(nestedJar) {
+                into 'META-INF/jars'
+            }
+        }
+    }
+
+    // Where vendored, build.fabric.gradle adds these sets to GemRender's own mod.
+    if (!vendored) {
+        loom.mods {
+            register('colorwheel') {
+                sourceSet sourceSets.colorwheel
+                sourceSet sourceSets.colorwheelFabric
+            }
+        }
+    }
+} else {
+    def irisProject = project.findProperty('iris_project') ?: 'iris'
+    dependencies {
+        if (vendored) {
+            colorwheelCompileOnly sourceSets.flywheel.output
+        } else {
+            colorwheelCompileOnly "dev.engine-room.flywheel:${flywheel_artifact}:${flywheel_version}"
+        }
+        colorwheelCompileOnly("maven.modrinth:${irisProject}:${iris_version}") { transitive = false }
+        // Transitive, for the ANTLR types its API exposes; Iris ships all of it at runtime.
+        colorwheelCompileOnly "io.github.douira:glsl-transformer:${glsl_transformer_version}"
+        runtimeOnly sourceSets.colorwheel.output
+    }
+
+    if (!vendored) {
+        def metadata = nestedMetadata('neoforge')
+        sourceSets.colorwheel.resources.srcDir metadata
+        neoForge.ideSyncTask metadata
+
+        // A feature variant gives the jar module coordinates, so jar-in-jar resolves it against any other copy.
+        java {
+            registerFeature('colorwheel') {
+                usingSourceSet(sourceSets.colorwheel)
+                capability('dev.djefrey.colorwheel', "colorwheel-${loader}", version)
+            }
+        }
+        components.java.withVariantsFromConfiguration(configurations.colorwheelApiElements) { skip() }
+        components.java.withVariantsFromConfiguration(configurations.colorwheelRuntimeElements) { skip() }
+
+        tasks.named('colorwheelJar', Jar) {
+            archiveBaseName = "colorwheel-${loader}"
+            archiveVersion = version
+            archiveClassifier = ''
+            destinationDirectory = layout.buildDirectory.dir('colorwheel')
+        }
+
+        // build.gradle asks jarJar for this attribute so that lwjgl-ktx goes through its transform. A project artifact
+        // cannot pass through it unchanged, so the variant claims it up front.
+        configurations.colorwheelRuntimeElements.attributes.attribute(Attribute.of('gemrender.ktxAutomaticModule', Boolean), true)
+
+        dependencies {
+            jarJar(project(path: project.path)) {
+                capabilities {
+                    requireCapability("dev.djefrey.colorwheel:colorwheel-${loader}")
+                }
+            }
+        }
+    }
+}
+
+// After the classpaths above, which must not take their own output from main's.
+sourceSets {
+    main {
+        compileClasspath += sourceSets.colorwheel.output
+    }
+    test {
+        compileClasspath += sourceSets.colorwheel.output
+        runtimeClasspath += sourceSets.colorwheel.output
+    }
+}

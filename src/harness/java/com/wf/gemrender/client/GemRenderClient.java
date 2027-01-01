@@ -605,7 +605,7 @@ public final class GemRenderClient {
 			applyGraphicsMode(mc);
 			applyCloudStatus(mc);
 
-			//? if >=26.1 {
+			//? if >=1.21.11 {
 			/*BlockPos origin = level.getRespawnData()
 					.globalPos()
 					.pos()
@@ -741,7 +741,7 @@ public final class GemRenderClient {
 			mc.gui.getChat()
 					.clearMessages(true);
 		}
-		//? if >=26.1 {
+		//? if >=1.21.11 {
 		/*mc.getToastManager()
 				.clear();
 *///?} else {
@@ -826,7 +826,7 @@ public final class GemRenderClient {
                 GemRender.LOGGER.info("Family lifecycle verified: entries={}, volumes={}", live, slots);
             }
 
-			//? if >=26.1 {
+			//? if >=1.21.11 {
 			/*Screenshot.grab(mc.gameDirectory, "gemrender-spike.png", mc.getMainRenderTarget(), 1,
 					message -> GemRender.LOGGER.info("Spike screenshot: {}", message.getString()));
 *///?} else {

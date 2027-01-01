@@ -10,7 +10,7 @@ here. Where a rule below looks arbitrary, the reasoning is in the maintainers' n
 This `main` guide covers Minecraft 26.1 and earlier. Minecraft 26.2+ builds, OpenGL/Vulkan rendering,
 and publishing live on the `vulkan` branch in the sibling `GemRender-Vulkan` worktree.
 
-GemRender ships for six targets here, built from one source tree:
+GemRender ships for eight targets here, built from one source tree:
 
 | Minecraft | Loader | Java | Flywheel |
 |---|---|---|---|
@@ -18,13 +18,17 @@ GemRender ships for six targets here, built from one source tree:
 | 1.21.1 | Fabric Loader 0.19.3, Fabric API 0.116.15 | 21 | 1.0.6, inside the jar |
 | 1.20.1 | MinecraftForge 47.4.23 | 17 | 1.0.6-281, inside the jar |
 | 1.20.1 | Fabric Loader 0.19.3, Fabric API 0.92.2 | 17 | 1.0.6-281, inside the jar |
-| 26.1.2 | NeoForge 26.1.2.109 | 25 | 1.0.7 fork, provided by the jar |
-| 26.1.2 | Fabric Loader 0.19.5, Fabric API 0.155.3 | 25 | 1.0.7 fork, provided by the jar |
+| 1.21.11 | NeoForge 21.11.48 | 21 | 1.0.6-mc1.21.11, provided by the jar |
+| 1.21.11 | Fabric Loader 0.20.1, Fabric API 0.141.6 | 21 | 1.0.6-mc1.21.11, provided by the jar |
+| 26.1.2 | NeoForge 26.1.2.126 | 25 | 1.0.7-mc26.1, inside the jar |
+| 26.1.2 | Fabric Loader 0.19.5, Fabric API 0.155.3 | 25 | 1.0.7-mc26.1, inside the jar |
 
-A Flywheel in `mods/` displaces the bundled copy; on 26.1 it is a duplicate mod id and fails to load. Everything here is client side.
+A Flywheel in `mods/` displaces the bundled copy. Not on 1.21.11, which has no published Flywheel: the jar is
+`flywheel` itself, so a second one is a duplicate mod id on NeoForge and is ignored on Fabric. Everything here is client
+side.
 
 **Same public API on every target** except two seams, both vanilla's: how an item claims a renderer and
-how armour does (26.1). Checked by signature diff of the NeoForge/Forge jars; Fabric jars not yet diffed.
+how armour does (1.21.11 and 26.1). Checked by signature diff of the NeoForge/Forge jars; Fabric jars not yet diffed.
 Seams in [section 6](#6-items-armour-and-the-hand); complete list in [Version differences](#version-differences).
 
 ---
@@ -514,7 +518,7 @@ Where it plugs in:
 |---|---|
 | Block entity | `PoseCache.pose(layout, bounds, morphs, blend, lod)` in place of the clip/time form |
 | Entity | override `GemRenderEntityVisual.blend(partialTick, blend)`, fill, return `true`; `animate` still abstract: pose when `blend` returns `false` |
-| Item | `ItemAppearance.blend(stack, context, partialTick, out)`, fill, return `true`; clip/seconds then unused. 26.1: called again for atlas redraw (`AnimationBlend.moves()`) => pure, no `play` |
+| Item | `ItemAppearance.blend(stack, context, partialTick, out)`, fill, return `true`; clip/seconds then unused. 1.21.11+: called again for atlas redraw (`AnimationBlend.moves()`) => pure, no `play` |
 | Own palette | `GltfPose.evaluate(layout, blend, palette, morphs, morphOut, scratch)`, or `DirectRenderer.submit(model, blend, ...)` |
 | Rigid parts | `PartsPose.evaluate(model, blend, out, only, scratch)` |
 | Armour | none: pose is the wearer's |
@@ -695,7 +699,7 @@ EntityAppearances.register(EntityType.PIG,
 - Precedence: `EntityType` > nearest registered model class (`register(PigModel.class, ...)` covers subclasses).
 - Vanilla cubes instead when: `model(..)` null (model loading), `pose` false (no bound part drawn), a model that
   never calls `ModelPart.render`. Layers drawing the same model class themselves (saddle) stay vanilla.
-- 26.1: registries only, no replacement (render-state pipeline).
+- 1.21.11 and 26.1: registries only, no replacement (render-state pipeline).
 
 ---
 ## 4. Vehicles, and animation driven by something other than time
@@ -1055,7 +1059,7 @@ GemRenderItemRenderer.register(RIFLE, GemRenderItemRenderer.of(MY_MODEL.get(),
 **Then let the item claim it**, and this is one of the two places the version matters. Vanilla changed
 which half of the claim is Java and which is data.
 
-*Before 26.1*, an item model JSON inheriting `builtin/entity` is what makes a baked model report
+*Before 1.21.11*, an item model JSON inheriting `builtin/entity` is what makes a baked model report
 `isCustomRenderer()` and route here at all -- without it nothing below is ever called and the item
 draws as a missing model -- and the item names the renderer from client code:
 
@@ -1078,7 +1082,7 @@ public void initializeClient(Consumer<IClientItemExtensions> consumer) {
 `gui_light: side` asks for three-dimensional item lighting rather than the flat lighting a sprite gets.
 A model that looks correct in the world and flat in the inventory is this line.
 
-*On 26.1* there is no `getCustomRenderer` and no `builtin/entity`. The item model names its renderer in
+*On 1.21.11 and 26.1* there is no `getCustomRenderer` and no `builtin/entity`. The item model names its renderer in
 data and the item needs no client code at all:
 
 ```json
@@ -1133,7 +1137,7 @@ centre of mass there if the asset did not put it there -- fills the cell and not
 not fitting: a bounding sphere that is not centred on the model's own origin still hangs out of the
 cell after the most careful `scale`.
 
-Fitting inside the cell matters on 26.1 and nowhere else. 26.1 renders each distinct item model once
+Fitting inside the cell matters on 1.21.11 and 26.1 and nowhere else. They render each distinct item model once
 into a slot of an offscreen atlas and blits it, and the slot is **scissored** -- so anything outside
 the cell is clipped away there where 1.20.1 and 1.21.1 merely let it overflow. An item that means to
 overflow says so in its client item JSON:
@@ -1181,12 +1185,13 @@ ArmorAppearances.register(Items.IRON_HELMET, new ArmorAppearance() {
   sprite; UVs = vanilla armour layer layout (64x32; legs => inner layer). No trim => not drawn; `slots` ignored for
   `trim`. `LayerRig.supplier(layer, List.of("armor", TRIM_SLOT), roots)` = vanilla's piece + its trim.
   `TextureSlots.sprite(slot)`: any slot -> an atlas sprite (slot UV 0..1 spans it).
-- `entity` null on 26.1 (render-state pipeline); slot from the stack's `EQUIPPABLE`.
+- `entity` null on 1.21.11 and 26.1 (render-state pipeline); slot from the stack's `EQUIPPABLE`.
 - Custom layers (backpack, lamp): `ArmorAppearances.draw(wearer, parentModel, stack, slot, appearance, pose, light,
   overlay)` -> `WornPose`; `node(name, out)` = node matrix in the layer's `PoseStack` space, valid until that
   appearance's next draw.
 - Skin under armour: `CoveredSkins.of(wearer, skin, slim)` = skin with the texels under registered, rig-patched pieces
-  cut out (64 x 64 layout, alpha-tested material); openings keep a one-texel rim, blended materials cover nothing.
+  cut out (64 x 64 layout, alpha-tested material); openings keep a one-texel rim, blended materials cover nothing. 26.1:
+  returns `skin`.
 - Wearer body with more joints (elbows, knees, waist): its mod calls `ArmorAppearances.setRig(ArmorRig)`; armour
   declared through `GemRenderModels.armor(asset)` imports with the rig's `RigPatch`, `ArmorRig.pose` runs after the
   part poses each draw. AHF ships one.
@@ -1213,7 +1218,7 @@ share a single palette.
 | Pass | Contains | Flushed at |
 |---|---|---|
 | `GUI` | inventories, hotbars, anything through `GuiGraphics`, and any entity rendered into a screen | `GuiGraphics.flush()` |
-| `LEVEL` | armour, third-person held, dropped items, frames, block entity renderers | opaque after entities and after block entities; blended held (bone data copied, bases rebased): fragments behind the nearest translucent terrain before it, the rest after weather. Iris guest: blended after the pack's deferred passes. 26.1: all at once |
+| `LEVEL` | armour, third-person held, dropped items, frames, block entity renderers | opaque after entities and after block entities (1.21.11: after entities); blended held (bone data copied, bases rebased): fragments behind the nearest translucent terrain before it, the rest after weather (1.21.11: after the frame graph). Iris guest: blended after the pack's deferred passes. 26.1: all at once |
 | `HAND` | the first-person hand | the tail of the hand render |
 
 Those are vanilla's own flush points, not points of GemRender's choosing, which is what makes deferring
@@ -1782,8 +1787,8 @@ blocks from the effect, 200 sampled ticks. `N` = target alive; spawn rate `N / l
 `WaterSplit` resubmits every `ORDER_INDEPENDENT` draw once more (interleave with translucent terrain and
 clouds).
 
-- Skipped (1.20.1: never) when no visible section has a `RenderType.translucent()` layer and no cloud is
-  folded. Translucent includes ice, stained glass, slime, honey, portals.
+- Skipped when no translucent terrain is visible and no cloud is folded (never on 1.20.1, or with Sodium or
+  Embeddium). Translucent includes ice, stained glass, slime, honey, portals.
 - Per pixel: prepass stencil marks water / cloud in front of the scene; unmarked pixels get split depth 0
   (fixed-function, hierarchical Z exact) => resubmitted fragments depth-rejected; behind composite
   takes the whole stack there.
@@ -1810,6 +1815,10 @@ clouds).
 - One split point per pixel: in front of water and behind a cloud in one pixel => composited against
   the nearer.
 - Absorbance front half split by cloud coverage too (cloud pixels wait for `AFTER_WEATHER`).
+- 1.21.11: the split depth is drawn into GemRender's own targets, no stencil, and pixels with neither water nor cloud
+  keep the scene depth instead of 0 (no early reject for the resubmit). Vanilla's cloud renderer draws once more
+  whenever clouds are on (no view test; not with a NeoForge custom cloud renderer). With Sodium its translucent
+  terrain pass is redirected into the same targets.
 
 ### Procedural fire, smoke and energy volumes
 
@@ -1947,7 +1956,7 @@ fallbacks. Iris/shader-pack compatibility and final visual tuning require dedica
   Colour = style tint x style light (lightmap), as the cloud draws it.
 - Billboard extinction: `ParticleOptics.extinction(style, sizeScale, livePerCubicBlock, spriteAlpha)`
   (steady state, unit age uniform; matches a random-cloud Monte Carlo within 5%).
-- NeoForge 1.21.1 only; 1.20.1 / 26.1 / Fabric: cull applies, no fog (TODO in `CameraMediumEvents`).
+- NeoForge 1.21.1 only; 1.20.1 / 1.21.11 / 26.1 / Fabric: cull applies, no fog (TODO in `CameraMediumEvents`).
 - `-Dgemrender.medium=false`: off (A/B).
 
 Camera inside wflib `gas 8`, 1920x1080, RX 7900 XTX, Fancy, GPU ms (OIT chain + split):
@@ -2097,7 +2106,7 @@ the reason to turn the tessellation *down* for something thin and short rather t
 ## 9. Lights
 
 Point and spot lights, forward-shaded: every surface shader adds `albedo x E` before fog. Every target:
-1.20.1, 1.21.1 and 26.1.2 on every supported loader. Shadows opt-in per light.
+1.20.1, 1.21.1, 1.21.11 and 26.1.2 on every supported loader. Shadows opt-in per light.
 
 | lit | not lit |
 |---|---|
@@ -2139,7 +2148,7 @@ the one source `Lights.irView(Supplier<IrView>)` polled at every level pass star
 | `IrView` | IR lights |
 |---|---|
 | `OFF` (default) | dropped at collection |
-| `SPLIT` | main view only: `albedo x E_ir` -> `IrTarget.texture()` (RGBA16F, COLOR1 from `AFTER_SKY`, Fabric `AFTER_SETUP` below 26.1 and `START_MAIN` on 26.1, through the hand); colour untouched. `IrTarget.filled()` after the level render |
+| `SPLIT` | main view only: `albedo x E_ir` -> `IrTarget.texture()` (RGBA16F, COLOR1 from `AFTER_SKY`, Fabric `AFTER_SETUP` below 1.21.11 and `START_MAIN` from 1.21.11, through the hand); colour untouched. `IrTarget.filled()` after the level render |
 | `MERGED` | added into colour (IR sensor views) |
 
 `Lights.nightSky(ToDoubleFunction<IrView>)`: moon + starlight irradiance on a fully sky-lit surface x (lightmap sky
@@ -2274,7 +2283,7 @@ c.end();
 | vanilla in between | `suspend()` draws pending quads and restores GL; vanilla draws (items, entities); `resume()`. `applyTo(pose)` puts the canvas transform on a `PoseStack` |
 | targets | `CanvasTarget`: owned RGBA8 FBO, premultiplied alpha, rows upright for v0 = top. `begin(fbo, ..., topRowFirst = true)`: draw over a camera-rendered framebuffer, no clear |
 | not re-entrant | one `begin`/`end` per instance at a time; `shared()` = render-thread singleton |
-| 26.1 GUI | `begin(GuiGraphicsExtractor)` records CPU-only; `flush`/`suspend`/`end` submit the batch as one GUI element (offscreen texture sized to the batch bounds, blitted, ordered by overlap like vanilla elements). Clips are baked at record time. Allocates per submit. `begin(CanvasTarget ..)`/`begin(fbo ..)` draw immediately as on every node. Atlas and player-head glyphs inside text are skipped |
+| 1.21.11 and 26.1 GUI | `begin(GuiGraphicsExtractor)` records CPU-only; `flush`/`suspend`/`end` submit the batch as one GUI element (offscreen texture sized to the batch bounds, blitted, ordered by overlap like vanilla elements). Clips are baked at record time. Allocates per submit. `begin(CanvasTarget ..)`/`begin(fbo ..)` draw immediately as on every node. Atlas and player-head glyphs inside text are skipped |
 
 Measured (Mesa radeonsi, glthread on): `glGet*` = glthread round trip, 18 per begin cost 31 us => state
 is read from `GlStateManager`'s shadow. `glBufferData` per flush 30 us; persistent map + fences worse
@@ -2287,7 +2296,7 @@ is read from `GlStateManager`'s shadow. `glBufferData` per flush 30 us; persiste
 - `implements SharpTextScreen` (marker) => the screen's `Font` text samples sharp-bilinear; or `SharpText.begin()` / `end()` around `Font` calls.
 - == vanilla at integer GUI scale; even stems under fractional pose / GUI scale. Other text untouched.
 - NORMAL display mode, `text` / `text_intensity` pages only. Inert in the level pass under an Iris pack.
-- 26.1: judged when the text element is created; drawn through substitute `GUI_TEXT` / `GUI_TEXT_INTENSITY` pipelines (`core/gui_sharp_text*.fsh`).
+- 1.21.11 and 26.1: judged when the text element is created; drawn through substitute `GUI_TEXT` / `GUI_TEXT_INTENSITY` pipelines (`core/gui_sharp_text*.fsh`).
 
 ## 12. Vector graphics (SVG)
 
@@ -2313,7 +2322,7 @@ if (logo != null) canvas.svg(logo, x0, y0, x1, y1, 0xFFFFFFFF);   // fitted, asp
 - Texture: one RGBA32F, 4096 wide, 16 B/texel, indices split hi / lo (exact at any size); capped at 2^25 texels per image (shape dropped past it). Islands: one RGBA8 texture each.
 - Cost (harness, headless Mesa, `-PsvgSpike`, 1.20.1 = 1.21.1): 100 simple shapes at 40 px = 33 us/frame; one 1500-needle outline + stroke (50k stroke segments, 601k texels) = 0.95 ms at 700 px, 1.2 ms for 100 copies at 40 px. The Slug texture binds to a reserved unit (7), so plain textures use units 0..6 per batch. Dense art: draw once into a `CanvasTarget`, `sprite` it.
 - Text needs AWT fonts; `java.awt.headless=true` is set if unset (macOS AWT/GLFW).
-- 26.1: recorded into the deferred canvas pass like any other primitive. SVG textures are registered with `CanvasTarget.own` so the canvas point sampler (mipmapped filter, no mip chain here) does not make them incomplete.
+- 1.21.11 and 26.1: recorded into the deferred canvas pass like any other primitive. SVG textures are registered with `CanvasTarget.own` so the canvas point sampler (mipmapped filter, no mip chain here) does not make them incomplete.
 - Verified by `-PsvgSpike` on all six nodes: 13 pixel probes, dense shape, rotation (0/30/45/90 deg vs JSVG raster), island upgrade, tiled islands, `.svg` texture through the GPU path; timing, `CanvasTarget` readback on the five non-26.1 nodes (26.1: GPU time of the deferred replay, `-Dgemrender.canvasgpu=true`; a replay pass costs ~27 us before any SVG (skipping its clear saves 2 us; the rest is the offscreen render-pass switch): 1 fill at 400 px = 27 us, so 100 shapes at 40 px = 43 us and 1 shape at 400 px = 30 us are 14 and 3 us of SVG work).
 - JSVG's own raster (Java2D stroker) leaves 1-px pale ticks at sharp inner joins of strokes (opposite-wound overlapping loops cancel); the own stroker does not (`ticksCovered`: 272 pale samples in the raster, none uncovered). Only a stroke whose own outline stays above 4x Java2D's segments after the coarser retries (or `-Dgemrender.svg.fastStrokes=true`) goes through Java2D and can show them.
 
@@ -2434,11 +2443,11 @@ there is nothing to overlay onto.
 
 ### Version differences
 
-The complete list, read off the three built jars rather than remembered. Everything not named here has
-the same public signature on 1.21.1, 1.20.1 and 26.1 (NeoForge/Forge jars), every type in the table above, the whole of
+The complete list, read off the built jars rather than remembered. Everything not named here has
+the same public signature on 1.21.1, 1.20.1, 1.21.11 and 26.1 (NeoForge/Forge jars), every type in the table above, the whole of
 sections 1 to 5 and 7, and the two appearance interfaces in section 6.
 
-| | 1.20.1 and 1.21.1 | 26.1 |
+| | 1.20.1 and 1.21.1 | 1.21.11 and 26.1 |
 |---|---|---|
 | An item claims its renderer | `IClientItemExtensions.getCustomRenderer()`, plus an item model inheriting `builtin/entity` | an item model of `"type": "minecraft:special"` naming `gemrender:model` and a `key`; no client code |
 | `GemRenderItemRenderer` is a | `BlockEntityWithoutLevelRenderer` | `SpecialModelRenderer<ItemStack>` |
@@ -2449,9 +2458,15 @@ sections 1 to 5 and 7, and the two appearance interfaces in section 6.
 
 Capabilities absent on a target rather than different; none is API:
 
-- **Iris/shader packs**: 26.1: no Flywheel instances (models, particles) without a Colorwheel 26.1 build; direct
-  path and lights work. 1.21.1 Fabric: Colorwheel, not iris-flw-compat.
-- **Item renderer on 26.1 Fabric**: claimed by model JSON as on 26.1 NeoForge.
-- **Water split, and with it the cloud half, opt-in on 26.1** (`-Dgemrender.watersplit=force`,
-  `-Dgemrender.cloudsplit=force`): on, OIT composites on the wrong side of water. Off, translucent
-  models occlude the vanilla translucent surfaces behind them.
+- **Iris/shader packs**: 1.21.11 and 26.1 draw Flywheel instances through the included Colorwheel 1.3.3. A pack without
+  `clrwl` programs is drawn in its fallback mode, with a chat warning; `ShaderPacks.dropsMaterials()` stays true there.
+  `-Dgemrender.colorwheel=false` turns the bundled copy off (Iris older than 1.10.8 does too).
+  1.21.1 Fabric: Colorwheel, not iris-flw-compat.
+- **Item renderer on 1.21.11 and 26.1 Fabric**: claimed by model JSON as on NeoForge.
+- **Direct path on 1.21.11 and 26.1**: no fog and no glow outlines.
+- **Direct path on 26.1**: blended level draws are not sorted against translucent terrain.
+- **Water split opt-in on 26.1** (`-Dgemrender.watersplit=force`; OIT then composites on the wrong side of water). Off,
+  translucent models occlude the vanilla translucent surfaces behind them.
+- **Clouds**: sorted against below 26.1 (`-Dgemrender.cloudsplit=false` off). Not on 26.1: Flywheel composites before
+  the split runs, and clouds draw over absorbance media.
+- **1.21.11 Fabric**: quads a baked model emits through the Fabric Renderer API are not collected.

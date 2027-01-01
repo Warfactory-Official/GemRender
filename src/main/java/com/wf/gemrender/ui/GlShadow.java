@@ -7,7 +7,7 @@ import com.wf.gemrender.GemRender;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import static org.lwjgl.opengl.GL33C.*;
-//? if <26.1 {
+//? if <1.21.11 {
 import net.minecraft.client.renderer.ShaderInstance;
 //?}
 
@@ -28,7 +28,7 @@ final class GlShadow {
     private static VarHandle SRC_ALPHA;
     private static VarHandle DST_ALPHA;
     private static VarHandle DEPTH_MASK;
-    //? if <26.1 {
+    //? if <1.21.11 {
     private static VarHandle LAST_PROGRAM;
     //?}
 
@@ -61,7 +61,7 @@ final class GlShadow {
             SRC_ALPHA = blend.findVarHandle(blendClass, "srcAlpha", int.class);
             DST_ALPHA = blend.findVarHandle(blendClass, "dstAlpha", int.class);
             DEPTH_MASK = depth.findVarHandle(depthClass, "mask", boolean.class);
-            //? if <26.1 {
+            //? if <1.21.11 {
             LAST_PROGRAM = MethodHandles.privateLookupIn(ShaderInstance.class,
                             MethodHandles.lookup())
                     .findStaticVarHandle(ShaderInstance.class, "lastProgramId", int.class);
@@ -113,7 +113,7 @@ final class GlShadow {
 
     /** Program vanilla believes is bound; -1 => none (it rebinds before its next draw). */
     static int program() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return glGetInteger(GL_CURRENT_PROGRAM);
         *///?} else {
         return shadow ? (int) LAST_PROGRAM.get() : glGetInteger(GL_CURRENT_PROGRAM);

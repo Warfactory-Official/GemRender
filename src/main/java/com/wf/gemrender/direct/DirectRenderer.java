@@ -49,14 +49,19 @@ public final class DirectRenderer {
     static final int UNIT_LIGHTMAP = 2;
     static final int UNIT_GLINT = 3;
 
+    // Armour glint.
+    //? if >=1.21.11 {
+    /*private static final ResourceLocation GLINT_ENTITY = Ids.vanilla("textures/misc/enchanted_glint_armor.png");
+    *///?} else {
     private static final ResourceLocation GLINT_ENTITY = Ids.vanilla("textures/misc/enchanted_glint_entity.png");
+    //?}
     private static final ResourceLocation GLINT_ITEM = Ids.vanilla("textures/misc/enchanted_glint_item.png");
     /**
      * Glint coordinate = mesh position (x + z, y), blocks => vanilla UV density * its texture scale. Entity: armour texture
      * 64x32, 16 px/block => (0.25, 0.5) * 0.16. Item: 16 px/block on the item atlas ({@link #itemGlintMatrix}) * 8.
      */
     private static final float GLINT_ENTITY_X = 0.16f * 16.0f / 64.0f, GLINT_ENTITY_Y = 0.16f * 16.0f / 32.0f;
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static final ResourceLocation ITEM_ATLAS = net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_ITEMS;
     *///?} else {
     private static final ResourceLocation ITEM_ATLAS = net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS;
@@ -98,7 +103,7 @@ public final class DirectRenderer {
 
     private static boolean itemFlush;
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	
 	/*private static DirectPass sink = DirectPass.LEVEL;
 
@@ -248,8 +253,8 @@ public final class DirectRenderer {
         return FRAMES.get(Math.max(levelDepth - 1, 0));
     }
 
-    /** New level frame on top; returns its depth. */
-    static int pushLevel(boolean outlines) {
+    /** New level frame on top; returns its depth. {@code rendered}: {@code renderLevel}'s, not a caller's scope. */
+    static int pushLevel(boolean outlines, boolean rendered) {
         RenderSystem.assertOnRenderThread();
         levelDepth++;
         hand = false;
@@ -260,6 +265,7 @@ public final class DirectRenderer {
         frame.outlines = outlines;
         frame.sceneDepthTaken = false;
         frame.translucentDepth = 0;
+        frame.holdsHands = rendered;
         return levelDepth;
     }
 
@@ -441,7 +447,7 @@ public final class DirectRenderer {
     }
 
     private static DirectPass queueFor(DirectPass pass) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
 
         /*return sink == DirectPass.LEVEL && guest != null && guest.active() && guest.shadowPass()
                 ? DirectPass.SHADOW : sink;
@@ -489,7 +495,7 @@ public final class DirectRenderer {
         itemFlush = false;
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	
 	/*public static void beginSink(DirectPass pass) {
 		sink = pass;
@@ -536,7 +542,8 @@ public final class DirectRenderer {
 
         PassQueue queue = queue(pass);
         //? if <26.1 {
-        if (pass == DirectPass.HAND && levelDepth > 0 && guest != null && guest.active()) {
+        // Only flushLate draws the held ones: a scope has none, and Iris's translucent hand comes after it.
+        if (pass == DirectPass.HAND && levelDepth > 0 && frame().holdsHands && guest != null && guest.active()) {
             holdHand(queue);
         }
         //?}
@@ -559,7 +566,7 @@ public final class DirectRenderer {
         }
         HeldHand held = frame.hands.get(frame.heldHands++);
         held.modelView.set(RenderSystem.getModelViewMatrix());
-        held.projection.set(RenderSystem.getProjectionMatrix());
+        held.projection.set(DirectVanilla.projection());
         holdBlended(queue, held.queue);
     }
 
@@ -611,11 +618,20 @@ public final class DirectRenderer {
         if (frame.held.isEmpty() || !fabulous()) {
             return;
         }
+        //? if >=1.21.11 {
+        /*// The translucent target is a frame-graph resource, free for reuse once composited: flushLate reads a copy.
+        //? if water {
+        int depth = com.wf.gemrender.water.WaterSplit.getInstance()
+                .keepDepth(net.minecraft.client.Minecraft.getInstance().levelRenderer.getTranslucentTarget());
+        Vanilla.intoMainTarget(() -> drawCovered(frame, depth));
+        //?}
+        *///?} else {
         int previousFramebuffer = glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         Vanilla.bindWrite(Vanilla.mainTarget());
         drawCovered(frame, net.minecraft.client.Minecraft.getInstance().levelRenderer.getTranslucentTarget()
                 .getDepthTextureId());
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousFramebuffer);
+        //?}
     }
 
     private static void drawCovered(LevelFrame frame, int translucentDepth) {
@@ -632,11 +648,12 @@ public final class DirectRenderer {
         }
     }
 
-    /** Before {@code renderDebug}: after weather and Fabulous's composite. */
+    /** After weather and Fabulous's composite: before {@code renderDebug}; 1.21.11, after the frame graph. */
     @ApiStatus.Internal
     public static void flushLate() {
         flush(DirectPass.LEVEL);
         flushHeldHands(frame());
+        frame().holdsHands = false;
     }
     //?}
 
@@ -1035,7 +1052,7 @@ public final class DirectRenderer {
 
     /** {@code outlines} as vanilla's outline type draws: entity target, no depth test, no blend, team colour. */
     private static void drawOutlines(DirectProgram program, PassQueue outlines) {
-        //? if <26.1 {
+        //? if <1.21.11 {
         net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
         com.mojang.blaze3d.pipeline.RenderTarget target = minecraft.levelRenderer.entityTarget();
         if (target == null) {
@@ -1667,6 +1684,8 @@ public final class DirectRenderer {
         private int translucentDepth;
         /** Drawing the part of {@link #held} that surface covers. */
         private boolean covered;
+        /** A {@code renderLevel} frame whose {@link #flushLate} is still to come. */
+        private boolean holdsHands;
         /** First {@link #heldHands} in use. */
         private final List<HeldHand> hands = new ArrayList<>();
         private int heldHands;

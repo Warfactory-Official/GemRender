@@ -26,7 +26,7 @@ public final class Vanilla {
     }
 
     public static int fboOf(RenderTarget target) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return fboOf(target.getColorTexture(), target.getDepthTexture());
         *///?} else {
         return target.frameBufferId;
@@ -34,7 +34,7 @@ public final class Vanilla {
     }
 
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static int scratchFbo = -1;
 
     private static int fboOf(com.mojang.blaze3d.textures.GpuTexture color,
@@ -51,12 +51,24 @@ public final class Vanilla {
     }
 
     public static int textureId(com.mojang.blaze3d.textures.GpuTexture texture) {
-        return ((com.mojang.blaze3d.opengl.GlTexture) texture).glId();
+        return ((com.mojang.blaze3d.opengl.GlTexture) unwrap(texture)).glId();
+    }
+    *///?}
+
+    // NeoForge 1.21.11 wraps textures while its Blaze3D validation is on, as it is by default in a dev run.
+    //? if neoforge && >=1.21.11 && <26.1 {
+    /*private static com.mojang.blaze3d.textures.GpuTexture unwrap(com.mojang.blaze3d.textures.GpuTexture texture) {
+        return texture instanceof net.neoforged.neoforge.client.blaze3d.validation.ValidationGpuTexture validation
+                ? validation.getRealTexture() : texture;
+    }
+    *///?} elif >=1.21.11 {
+    /*private static com.mojang.blaze3d.textures.GpuTexture unwrap(com.mojang.blaze3d.textures.GpuTexture texture) {
+        return texture;
     }
     *///?}
 
     public static void bindWrite(RenderTarget target) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*GlStateManager._glBindFramebuffer(GL_FRAMEBUFFER,
 				fboOf(target.getColorTexture(), target.getDepthTexture()));
         *///?} else {
@@ -65,7 +77,7 @@ public final class Vanilla {
     }
 
     public static void intoMainTarget(Runnable draws) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*RenderTarget target = mainTarget();
         int previousFbo = GlStateManager.getFrameBuffer(GL_FRAMEBUFFER);
         int[] previousViewport = new int[4];
@@ -86,7 +98,7 @@ public final class Vanilla {
     }
 
     public static void intoOutputOverride(Runnable draws) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*com.mojang.blaze3d.textures.GpuTextureView color = com.mojang.blaze3d.systems.RenderSystem.outputColorTextureOverride;
         if (color == null) {
             draws.run();
@@ -135,7 +147,7 @@ public final class Vanilla {
     }
 
     public static int depthTextureId(RenderTarget target) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return textureId(target.getDepthTexture());
         *///?} else {
         return target.getDepthTextureId();
@@ -143,7 +155,7 @@ public final class Vanilla {
     }
 
     public static int colorTextureId(RenderTarget target) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return textureId(target.getColorTexture());
         *///?} else {
         return target.getColorTextureId();
@@ -152,7 +164,7 @@ public final class Vanilla {
 
     /** Vanilla lightmap; light layer left off. */
     public static int lightmapTextureId() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return 0; // TODO 26.1: lightmap is a GpuTexture view; CameraMedium never draws there yet.
         *///?} else {
         var light = Minecraft.getInstance().gameRenderer.lightTexture();
@@ -181,7 +193,7 @@ public final class Vanilla {
     }
 
     public static float partialTick() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
         *///?} elif >=1.21 {
         return Minecraft.getInstance()

@@ -12,8 +12,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.core.component.DataComponents;
@@ -82,27 +83,38 @@ public final class ArmorAppearances {
         return worn;
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*@Nullable
     private static HumanoidModel<HumanoidRenderState> parts;
 
-    /^* Equipment layer draw of a registered piece: wearer parts from the render state, slot from the stack. ^/
+    /^*
+     * Equipment layer draw of a registered piece, slot from the stack. The wearer's parts are {@code model}'s
+     * (zombie arms, armour stand poses), posed here because vanilla only poses it when the frame is flushed.
+     ^/
+    @SuppressWarnings("unchecked")
     @ApiStatus.Internal
-    public static void submit26(ArmorAppearance appearance, ItemStack stack, PoseStack pose, Object state, int light,
-                                int overlay) {
+    public static void submit26(ArmorAppearance appearance, ItemStack stack, PoseStack pose, Model<?> model,
+                                Object state, int light, int overlay) {
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         if (equippable == null) {
             return;
         }
-        if (parts == null) {
-            parts = new HumanoidModel<>(Minecraft.getInstance()
-                    .getEntityModels()
-                    .bakeLayer(ModelLayers.PLAYER_ARMOR.chest()));
+        HumanoidModel<?> wearer;
+        if (model instanceof HumanoidModel<?> humanoid) {
+            ((Model<Object>) model).setupAnim(state);
+            wearer = humanoid;
+        } else {
+            if (parts == null) {
+                parts = new HumanoidModel<>(Minecraft.getInstance()
+                        .getEntityModels()
+                        .bakeLayer(ModelLayers.PLAYER_ARMOR.chest()));
+            }
+            if (state instanceof HumanoidRenderState humanoid) {
+                parts.setupAnim(humanoid);
+            }
+            wearer = parts;
         }
-        if (state instanceof HumanoidRenderState humanoid) {
-            parts.setupAnim(humanoid);
-        }
-        draw(null, parts, stack, equippable.slot(), appearance, pose, light, overlay);
+        draw(null, wearer, stack, equippable.slot(), appearance, pose, light, overlay);
     }
     *///?}
 }

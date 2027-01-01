@@ -10,11 +10,11 @@ import org.joml.Vector3f;
 
 import static org.lwjgl.opengl.GL33C.GL_TEXTURE0;
 
-//? if <26.1 {
+//? if <1.21.11 {
 import com.wf.gemrender.mixin.direct.RenderSystemAccessor;
 import net.minecraft.client.renderer.GameRenderer;
 //?}
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,15 +22,20 @@ import org.lwjgl.opengl.GL33C;
 
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.opengl.GlSampler;
-import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import com.wf.gemrender.render.Vanilla;
+*///?}
+//? if >=1.21.11 && <26.1 {
+/*import com.mojang.blaze3d.ProjectionType;
+import net.minecraft.client.renderer.PerspectiveProjectionMatrixBuffer;
+import org.joml.Matrix4fStack;
 *///?}
 
 public final class DirectVanilla {
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	
 	/*private static final Map<GpuBufferSlice, Matrix4f> PROJECTIONS = new ConcurrentHashMap<>();
 
@@ -62,7 +67,7 @@ public final class DirectVanilla {
     private DirectVanilla() {
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	/*private static Vector3f[] transformed(Matrix4f pose, Vector3f light0, Vector3f light1) {
 		return new Vector3f[] { pose.transformDirection(light0, new Vector3f()),
 				pose.transformDirection(light1, new Vector3f()) };
@@ -79,7 +84,7 @@ public final class DirectVanilla {
 *///?}
 
     public static Matrix4f projection() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
 		/*GpuBufferSlice slice = RenderSystem.getProjectionMatrixBuffer();
 		if (slice == null) {
 			return FALLBACK_PROJECTION;
@@ -91,7 +96,27 @@ public final class DirectVanilla {
         //?}
     }
 
-    //? if <26.1 {
+    //? if >=1.21.11 && <26.1 {
+    /*private static PerspectiveProjectionMatrixBuffer heldProjection;
+
+    static void withMatrices(Matrix4f modelView, Matrix4f projection, Runnable draws) {
+        if (heldProjection == null) {
+            heldProjection = new PerspectiveProjectionMatrixBuffer("GemRender held hand");
+        }
+        Matrix4fStack stack = RenderSystem.getModelViewStack();
+        RenderSystem.backupProjectionMatrix();
+        stack.pushMatrix();
+        stack.set(modelView);
+        // getBuffer records the matrix, as mixin.direct26.ProjectionMatrixBufferMixin does for vanilla's.
+        RenderSystem.setProjectionMatrix(heldProjection.getBuffer(projection), ProjectionType.PERSPECTIVE);
+        try {
+            draws.run();
+        } finally {
+            stack.popMatrix();
+            RenderSystem.restoreProjectionMatrix();
+        }
+    }
+    *///?} elif <1.21.11 {
     static void withMatrices(Matrix4f modelView, Matrix4f projection, Runnable draws) {
         Matrix4f previous = RenderSystem.getProjectionMatrix();
         var sorting = RenderSystem.getVertexSorting();
@@ -121,7 +146,7 @@ public final class DirectVanilla {
     //?}
 
     static Vector3f[] lightDirections() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
 		/*return switch (entry) {
 			case ITEMS_FLAT -> FLAT;
 			case ITEMS_3D -> ITEMS_3D;
@@ -139,6 +164,12 @@ public final class DirectVanilla {
 		return level != null && level.dimensionType()
 				.cardinalLightType() == net.minecraft.world.level.CardinalLighting.Type.NETHER;
 	}
+*///?} elif >=1.21.11 {
+	/*private static boolean nether() {
+		var level = Minecraft.getInstance().level;
+		return level != null && level.dimensionType()
+				.cardinalLightType() == net.minecraft.world.level.dimension.DimensionType.CardinalLightType.NETHER;
+	}
 *///?}
 
     public static void bindLightAndOverlay(int overlayUnit, int lightUnit) {
@@ -150,6 +181,15 @@ public final class DirectVanilla {
 		bindView(overlayUnit, gameRenderer.overlayTexture()
 				.getTextureView(), sampler);
 		bindView(lightUnit, gameRenderer.lightmap(), sampler);
+*///?} elif >=1.21.11 {
+		/*var gameRenderer = Minecraft.getInstance().gameRenderer;
+
+		GpuSampler sampler = RenderSystem.getSamplerCache()
+				.getClampToEdge(FilterMode.LINEAR);
+		bindView(overlayUnit, gameRenderer.overlayTexture()
+				.getTextureView(), sampler);
+		bindView(lightUnit, gameRenderer.lightTexture()
+				.getTextureView(), sampler);
 *///?} else {
         GameRenderer renderer = Minecraft.getInstance().gameRenderer;
         renderer.lightTexture()
@@ -163,7 +203,7 @@ public final class DirectVanilla {
     }
 
     public static void unbindTextures(int atlasUnit, int overlayUnit, int lightUnit) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
 		
 		/*GL33C.glBindSampler(atlasUnit, 0);
 		GL33C.glBindSampler(overlayUnit, 0);
@@ -181,24 +221,24 @@ public final class DirectVanilla {
         AbstractTexture bound = Minecraft.getInstance()
                 .getTextureManager()
                 .getTexture(texture);
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*bindView(unit, bound.getTextureView(), bound.getSampler());
          *///?} else {
         bindId(unit, bound.getId());
         //?}
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
 	/*private static void bindView(int unit, GpuTextureView view, GpuSampler sampler) {
 		GlStateManager._activeTexture(GL_TEXTURE0 + unit);
-		GlStateManager._bindTexture(((GlTexture) view.texture()).glId());
+		GlStateManager._bindTexture(Vanilla.textureId(view.texture()));
 		GL33C.glBindSampler(unit, ((GlSampler) sampler).getId());
 	}
 *///?}
 
     /** A unit {@link #bindTexture} used outside the three {@link #unbindTextures} releases. */
     static void releaseUnit(int unit) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*GL33C.glBindSampler(unit, 0);
          *///?}
     }

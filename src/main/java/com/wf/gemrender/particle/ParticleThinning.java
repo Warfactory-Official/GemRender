@@ -29,7 +29,7 @@ public final class ParticleThinning {
         if (s == null || mc.gameRenderer == null) {
             return 1.0f;
         }
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*Vec3 eye = mc.gameRenderer.getMainCamera().position();
         *///?} else {
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();

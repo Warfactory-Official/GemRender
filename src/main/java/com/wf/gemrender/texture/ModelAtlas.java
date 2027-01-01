@@ -412,7 +412,7 @@ public final class ModelAtlas {
     }
 
     private static int deviceSize() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*return RenderSystem.getDevice().getMaxTextureSize();
          *///?} else {
         // Any thread: Window's constructor has already probed it.

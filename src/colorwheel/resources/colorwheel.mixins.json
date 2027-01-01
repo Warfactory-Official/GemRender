@@ -1,0 +1,38 @@
+{
+  "required": true,
+  "package": "dev.djefrey.colorwheel.mixin",
+  "plugin": "dev.djefrey.colorwheel.ClrwlMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "client": [
+    "mc.BufferBuilderMixin",
+    "mc.LevelRendererMixin",
+    "mc.OptionsMixin",
+    "mc.RenderSystemMixin"
+  ],
+  "mixins": [
+    "flw.BlockEntityStorageMixin",
+    "flw.EntityStorageMixin",
+    "flw.LateInitMixin",
+    "flw.MeshHelperMixin",
+    "flw.VisualizationManagerImplMixin",
+    "iris.BlendModeOverrideMixin",
+    "iris.BlockMaterialMappingMixin",
+    "iris.IrisMixin",
+    "iris.IrisRenderingPipelineMixin",
+    "iris.PackShadowDirectivesMixin",
+    "iris.ProgramSetMixin",
+    "iris.ProgramSourceMixin",
+    "iris.RenderTargetMixin",
+    "iris.ShaderPackMixin",
+    "iris.ShaderPackSourceNamesMixin",
+    "iris.ShaderStorageBufferHolderMixin",
+    "iris.ShaderStorageBufferMixin",
+    "iris.ShadowRendererMixin",
+    "iris.ShadowRenderTargetsMixin",
+    "iris.StandardMacrosMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

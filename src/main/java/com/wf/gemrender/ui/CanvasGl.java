@@ -2,7 +2,7 @@ package com.wf.gemrender.ui;
 
 import com.wf.gemrender.render.GlState;
 import com.mojang.blaze3d.platform.GlStateManager;
-//? if <26.1 {
+//? if <1.21.11 {
 import com.mojang.blaze3d.vertex.BufferUploader;
 //?}
 import com.wf.gemrender.GemRender;
@@ -50,7 +50,7 @@ final class CanvasGl {
     private boolean savedDepthTest;
     private boolean savedDepthMask;
     private boolean savedCull;
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private int displacedUnits;
     private final int[] displacedSamplers = new int[SLOTS];
     *///?}
@@ -95,7 +95,7 @@ final class CanvasGl {
         growIndices(1024);
         glBindVertexArray(previousVao);
         glBindBuffer(GL_ARRAY_BUFFER, previousBuffer);
-        //? if <26.1 {
+        //? if <1.21.11 {
         BufferUploader.invalidate();
         //?}
         return true;
@@ -207,7 +207,7 @@ final class CanvasGl {
     }
 
     void restore() {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*for (int i = 0; i < SLOTS; i++) {
             if ((displacedUnits & 1 << i) != 0) {
                 GlState.restoreSampler(i, displacedSamplers[i]);
@@ -218,7 +218,7 @@ final class CanvasGl {
         GlStateManager._glUseProgram(savedProgram);
         GlStateManager._glBindVertexArray(0);
         GlStateManager._glBindBuffer(GL_ARRAY_BUFFER, 0);
-        //? if <26.1 {
+        //? if <1.21.11 {
         BufferUploader.invalidate();
         //?}
         if (savedDeep) {
@@ -308,7 +308,7 @@ final class CanvasGl {
         for (int i = 0; i < count; i++) {
             GlStateManager._activeTexture(GL_TEXTURE0 + i);
             GlStateManager._bindTexture(ids[offset + i]);
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*if (CanvasTarget.owns(ids[offset + i])) {
                 glBindSampler(i, 0);
             } else {

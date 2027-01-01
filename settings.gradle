@@ -62,13 +62,14 @@ stonecutter {
         // (`:26.1:build`), the version is the exact Minecraft version predicates are evaluated
         // against. They differ only where Minecraft's own version has a patch component we do not
         // want in every task path.
-        versions '1.20.1', '1.21.1'
+        versions '1.20.1', '1.21.1', '1.21.11'
         vers '26.1', '26.1.2'
         // Fabric targets. The project name carries the loader because the Minecraft version alone no
         // longer identifies a node; the second argument is what `//? if` predicates still evaluate
         // against, so a version guard reads the same on either loader.
         vers '1.20.1-fabric', '1.20.1'
         vers '1.21.1-fabric', '1.21.1'
+        vers '1.21.11-fabric', '1.21.11'
         vers '26.1-fabric', '26.1.2'
 
         // The version the git tree is checked out at by default, and the one `stonecutter reset`

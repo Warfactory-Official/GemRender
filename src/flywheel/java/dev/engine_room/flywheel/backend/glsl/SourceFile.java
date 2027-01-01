@@ -1,20 +1,15 @@
 package dev.engine_room.flywheel.backend.glsl;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.function.Function;
-
-import org.jetbrains.annotations.Nullable;
-
 import com.google.common.collect.ImmutableList;
 import com.mojang.datafixers.util.Pair;
-
 import dev.engine_room.flywheel.backend.glsl.span.Span;
 import dev.engine_room.flywheel.backend.glsl.span.StringSpan;
 import dev.engine_room.flywheel.lib.util.ResourceUtil;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.*;
+import java.util.function.Function;
+
 import net.minecraft.ResourceLocationException;
 import net.minecraft.resources.ResourceLocation;
 
@@ -26,147 +21,145 @@ import net.minecraft.resources.ResourceLocation;
  * </p>
  */
 public class SourceFile implements SourceComponent {
-	public final ResourceLocation name;
+    public final ResourceLocation name;
 
-	public final SourceLines source;
+    public final SourceLines source;
 
-	/**
-	 * Includes ordered as defined in the source.
-	 */
-	public final ImmutableList<Import> imports;
+    /**
+     * Includes ordered as defined in the source.
+     */
+    public final ImmutableList<Import> imports;
 
-	public final List<SourceFile> included;
+    public final List<SourceFile> included;
 
-	public final String finalSource;
+    public final String finalSource;
 
-	private SourceFile(ResourceLocation name, SourceLines source, ImmutableList<Import> imports, List<SourceFile> included, String finalSource) {
-		this.name = name;
-		this.source = source;
-		this.imports = imports;
-		this.included = included;
-		this.finalSource = finalSource;
-	}
+    private SourceFile(ResourceLocation name, SourceLines source, ImmutableList<Import> imports, List<SourceFile> included, String finalSource) {
+        this.name = name;
+        this.source = source;
+        this.imports = imports;
+        this.included = included;
+        this.finalSource = finalSource;
+    }
 
-	public static LoadResult empty(ResourceLocation name) {
-		return new LoadResult.Success(new SourceFile(name, new SourceLines(name, ""), ImmutableList.of(), ImmutableList.of(), ""));
-	}
+    public static LoadResult empty(ResourceLocation name) {
+        return new LoadResult.Success(new SourceFile(name, new SourceLines(name, ""), ImmutableList.of(), ImmutableList.of(), ""));
+    }
 
-	public static LoadResult parse(Function<ResourceLocation, LoadResult> sourceFinder, ResourceLocation name, String stringSource) {
-		var source = new SourceLines(name, stringSource);
+    public static LoadResult parse(Function<ResourceLocation, LoadResult> sourceFinder, ResourceLocation name, String stringSource) {
+        var source = new SourceLines(name, stringSource);
 
-		var imports = Import.parseImports(source);
+        var imports = Import.parseImports(source);
 
-		List<SourceFile> included = new ArrayList<>();
-		List<Pair<Span, LoadError>> failures = new ArrayList<>();
+        List<SourceFile> included = new ArrayList<>();
+        List<Pair<Span, LoadError>> failures = new ArrayList<>();
 
-		Set<String> seen = new HashSet<>();
-		for (Import i : imports) {
-			var fileSpan = i.file();
-			String string = fileSpan.toString();
-			if (!seen.add(string)) {
-				continue;
-			}
+        Set<String> seen = new HashSet<>();
+        for (Import i : imports) {
+            var fileSpan = i.file();
+            String string = fileSpan.toString();
+            if (!seen.add(string)) {
+                continue;
+            }
 
-			ResourceLocation location;
-			try {
-				location = ResourceUtil.parseFlywheelDefault(string);
-			} catch (ResourceLocationException e) {
-				failures.add(Pair.of(fileSpan, new LoadError.MalformedInclude(e)));
-				continue;
-			}
+            ResourceLocation location;
+            try {
+                location = ResourceUtil.parseFlywheelDefault(string);
+            } catch (ResourceLocationException e) {
+                failures.add(Pair.of(fileSpan, new LoadError.MalformedInclude(e)));
+                continue;
+            }
 
-			var result = sourceFinder.apply(location);
+            var result = sourceFinder.apply(location);
 
-			if (result instanceof LoadResult.Success s) {
-				included.add(s.unwrap());
-			} else if (result instanceof LoadResult.Failure e) {
-				failures.add(Pair.of(fileSpan, e.error()));
-			}
-		}
-		if (!failures.isEmpty()) {
-			return new LoadResult.Failure(new LoadError.IncludeError(name, failures));
-		}
+            if (result instanceof LoadResult.Success s) {
+                included.add(s.unwrap());
+            } else if (result instanceof LoadResult.Failure(LoadError error)) {
+                failures.add(Pair.of(fileSpan, error));
+            }
+        }
+        if (!failures.isEmpty()) {
+            return new LoadResult.Failure(new LoadError.IncludeError(name, failures));
+        }
 
-		var finalSource = generateFinalSource(imports, source);
-		return new LoadResult.Success(new SourceFile(name, source, imports, included, finalSource));
-	}
+        var finalSource = generateFinalSource(imports, source);
+        return new LoadResult.Success(new SourceFile(name, source, imports, included, finalSource));
+    }
 
-	@Override
-	public Collection<? extends SourceComponent> included() {
-		return included;
-	}
+    @Override
+    public Collection<? extends SourceComponent> included() {
+        return included;
+    }
 
-	@Override
-	public String source() {
-		return finalSource;
-	}
+    @Override
+    public String source() {
+        return finalSource;
+    }
 
-	@Override
-	public String name() {
-		return name.toString();
-	}
+    @Override
+    public String name() {
+        return name.toString();
+    }
 
-	public Span getLineSpanNoWhitespace(int line) {
-		int begin = source.lineStartIndex(line);
-		int end = begin + source.lineString(line)
-				.length();
+    public Span getLineSpanNoWhitespace(int line) {
+        int begin = source.lineStartIndex(line);
+        int end = begin + source.lineString(line).length();
 
-		while (begin < end && Character.isWhitespace(source.charAt(begin))) {
-			begin++;
-		}
+        while (begin < end && Character.isWhitespace(source.charAt(begin))) {
+            begin++;
+        }
 
-		return new StringSpan(source, begin, end);
-	}
+        return new StringSpan(source, begin, end);
+    }
 
-	public Span getLineSpanMatching(int line, @Nullable String match) {
-		if (match == null) {
-			return getLineSpanNoWhitespace(line);
-		}
+    public Span getLineSpanMatching(int line, @Nullable String match) {
+        if (match == null) {
+            return getLineSpanNoWhitespace(line);
+        }
 
-		var spanBegin = source.lineString(line)
-				.indexOf(match);
+        var spanBegin = source.lineString(line).indexOf(match);
 
-		if (spanBegin == -1) {
-			return getLineSpanNoWhitespace(line);
-		}
+        if (spanBegin == -1) {
+            return getLineSpanNoWhitespace(line);
+        }
 
-		int begin = source.lineStartIndex(line) + spanBegin;
-		int end = begin + match.length();
+        int begin = source.lineStartIndex(line) + spanBegin;
+        int end = begin + match.length();
 
-		return new StringSpan(source, begin, end);
-	}
+        return new StringSpan(source, begin, end);
+    }
 
-	@Override
-	public String toString() {
-		return name.toString();
-	}
+    @Override
+    public String toString() {
+        return name.toString();
+    }
 
-	@Override
-	public boolean equals(Object o) {
-		// SourceFiles are only equal by reference.
-		return this == o;
-	}
+    @Override
+    public boolean equals(Object o) {
+        // SourceFiles are only equal by reference.
+        return this == o;
+    }
 
-	@Override
-	public int hashCode() {
-		return System.identityHashCode(this);
-	}
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this);
+    }
 
-	private static String generateFinalSource(ImmutableList<Import> imports, SourceLines source) {
-		var out = new StringBuilder();
+    private static String generateFinalSource(ImmutableList<Import> imports, SourceLines source) {
+        var out = new StringBuilder();
 
-		int lastEnd = 0;
+        int lastEnd = 0;
 
-		for (var include : imports) {
-			var loc = include.self();
+        for (var include : imports) {
+            var loc = include.self();
 
-			out.append(source, lastEnd, loc.startIndex());
+            out.append(source, lastEnd, loc.startIndex());
 
-			lastEnd = loc.endIndex();
-		}
+            lastEnd = loc.endIndex();
+        }
 
-		out.append(source, lastEnd, source.length());
+        out.append(source, lastEnd, source.length());
 
-		return out.toString();
-	}
+        return out.toString();
+    }
 }

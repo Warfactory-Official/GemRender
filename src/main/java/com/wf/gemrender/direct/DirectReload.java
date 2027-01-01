@@ -15,9 +15,11 @@ public final class DirectReload {
         DirectProgram.multi()
                 .delete();
         DirectTextures.clear();
-        //? if <26.1 {
+        //? if <1.21.11 {
         LayerRig.invalidate();
         EntityCapture.invalidate();
+        //?}
+        //? if <26.1 {
         CoveredSkins.clear();
         //?}
     }

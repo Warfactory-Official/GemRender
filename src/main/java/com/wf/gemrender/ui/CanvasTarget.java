@@ -12,7 +12,7 @@ public final class CanvasTarget implements AutoCloseable {
     private int framebuffer;
     private int texture;
     private boolean linear = true;
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*private static final java.util.Set<Integer> OWNED = new java.util.HashSet<>();
 
     static boolean owns(int texture) {
@@ -22,13 +22,13 @@ public final class CanvasTarget implements AutoCloseable {
 
     /** 26.1: texture keeps its own sampler state (filter, no mip chain) instead of the canvas point sampler. No-op elsewhere. */
     public static void own(int texture) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*OWNED.add(texture);
         *///?}
     }
 
     public static void disown(int texture) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*OWNED.remove(texture);
         *///?}
     }
@@ -67,7 +67,7 @@ public final class CanvasTarget implements AutoCloseable {
         }
         int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
         texture = glGenTextures();
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         /*OWNED.add(texture);
         *///?}
         allocate();
@@ -128,7 +128,7 @@ public final class CanvasTarget implements AutoCloseable {
             glDeleteFramebuffers(framebuffer);
         }
         if (texture != 0) {
-            //? if >=26.1 {
+            //? if >=1.21.11 {
             /*OWNED.remove(texture);
             *///?}
             GlStateManager._deleteTexture(texture);

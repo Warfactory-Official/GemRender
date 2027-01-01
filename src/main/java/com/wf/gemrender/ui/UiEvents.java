@@ -22,7 +22,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 *///?}
-//? if >=26.1 {
+//? if >=1.21.11 {
 /*import net.neoforged.neoforge.client.event.ClientResourceLoadFinishedEvent;
 import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
 *///?} else {
@@ -38,7 +38,7 @@ public final class UiEvents {
     private UiEvents() {
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     /*@SubscribeEvent
     public static void onEndClientResourceReload(ClientResourceLoadFinishedEvent event) {
         Canvas.reload();
