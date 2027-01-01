@@ -17,6 +17,7 @@ import com.wf.gemrender.texture.Paint;
 import com.wf.gemrender.texture.PaintArray;
 import com.wf.gemrender.texture.VariantUv;
 import com.wf.gemrender.render.PassState;
+import com.wf.gemrender.render.TextureUnits;
 import com.wf.gemrender.render.Vanilla;
 import com.wf.gemrender.volume.SceneDepth;
 import com.wf.gemrender.mixin.texture.TextureAtlasAccessor;
@@ -252,8 +253,8 @@ public final class DirectRenderer {
         return FRAMES.get(Math.max(levelDepth - 1, 0));
     }
 
-    /** New level frame on top; returns its depth. */
-    static int pushLevel(boolean outlines) {
+    /** New level frame on top; returns its depth. {@code rendered}: {@code renderLevel}'s, not a caller's scope. */
+    static int pushLevel(boolean outlines, boolean rendered) {
         RenderSystem.assertOnRenderThread();
         levelDepth++;
         hand = false;
@@ -263,6 +264,8 @@ public final class DirectRenderer {
         LevelFrame frame = frame();
         frame.outlines = outlines;
         frame.sceneDepthTaken = false;
+        frame.translucentDepth = 0;
+        frame.holdsHands = rendered;
         return levelDepth;
     }
 
@@ -538,11 +541,121 @@ public final class DirectRenderer {
         }
 
         PassQueue queue = queue(pass);
+        //? if <26.1 {
+        // Only flushLate draws the held ones: a scope has none, and Iris's translucent hand comes after it.
+        if (pass == DirectPass.HAND && levelDepth > 0 && frame().holdsHands && guest != null && guest.active()) {
+            holdHand(queue);
+        }
+        //?}
         if (pass == DirectPass.LEVEL) {
-            restoreHeld(frame().held, queue);
+            copyHeld(frame().held, queue);
+            frame().held.reset();
         }
         draw(pass, queue);
     }
+
+    //? if <26.1 {
+    /** A pack's forward translucent programs draw after its deferred passes; the hand is drawn before them. */
+    private static void holdHand(PassQueue queue) {
+        if (!hasBlended(queue)) {
+            return;
+        }
+        LevelFrame frame = frame();
+        if (frame.heldHands == frame.hands.size()) {
+            frame.hands.add(new HeldHand());
+        }
+        HeldHand held = frame.hands.get(frame.heldHands++);
+        held.modelView.set(RenderSystem.getModelViewMatrix());
+        held.projection.set(DirectVanilla.projection());
+        holdBlended(queue, held.queue);
+    }
+
+    private static void flushHeldHands(LevelFrame frame) {
+        for (int i = 0; i < frame.heldHands; i++) {
+            HeldHand held = frame.hands.get(i);
+            DirectVanilla.withMatrices(held.modelView, held.projection, () -> draw(DirectPass.HAND, held.queue));
+        }
+        frame.heldHands = 0;
+    }
+
+    private static boolean fabulous() {
+        return Vanilla.shaderTransparency() && net.minecraft.client.Minecraft.getInstance().levelRenderer
+                .getTranslucentTarget() != null;
+    }
+
+    /**
+     * Right before translucent terrain. Held blended records: the part a translucent surface covers now, the rest at
+     * {@link #flushLate}. Under a pack everything, as it draws translucent entities.
+     */
+    @ApiStatus.Internal
+    public static void beforeTranslucent() {
+        LevelFrame frame = frame();
+        holdBlended(frame.level, frame.held);
+        if (frame.held.isEmpty()) {
+            return;
+        }
+        if (guest != null && guest.active()) {
+            flush(DirectPass.LEVEL);
+            return;
+        }
+        if (!frame.sceneDepthTaken) {
+            SceneDepth.getInstance()
+                    .capture();
+            frame.sceneDepthTaken = true;
+        }
+        //? if water {
+        if (!fabulous()) {
+            drawCovered(frame, com.wf.gemrender.water.WaterSplit.getInstance()
+                    .translucentDepth());
+        }
+        //?}
+    }
+
+    /** Fabulous: terrain went to its own target, composited over the main one later. */
+    @ApiStatus.Internal
+    public static void afterTranslucent() {
+        LevelFrame frame = frame();
+        if (frame.held.isEmpty() || !fabulous()) {
+            return;
+        }
+        //? if >=1.21.11 {
+        /*// The translucent target is a frame-graph resource, free for reuse once composited: flushLate reads a copy.
+        //? if water {
+        int depth = com.wf.gemrender.water.WaterSplit.getInstance()
+                .keepDepth(net.minecraft.client.Minecraft.getInstance().levelRenderer.getTranslucentTarget());
+        Vanilla.intoMainTarget(() -> drawCovered(frame, depth));
+        //?}
+        *///?} else {
+        int previousFramebuffer = glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        Vanilla.bindWrite(Vanilla.mainTarget());
+        drawCovered(frame, net.minecraft.client.Minecraft.getInstance().levelRenderer.getTranslucentTarget()
+                .getDepthTextureId());
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousFramebuffer);
+        //?}
+    }
+
+    private static void drawCovered(LevelFrame frame, int translucentDepth) {
+        if (translucentDepth == 0) {
+            return;
+        }
+        frame.translucentDepth = translucentDepth;
+        copyHeld(frame.held, frame.level);
+        frame.covered = true;
+        try {
+            draw(DirectPass.LEVEL, frame.level);
+        } finally {
+            frame.covered = false;
+        }
+    }
+
+    /** After weather and Fabulous's composite: before {@code renderDebug}; 1.21.11, after the frame graph. */
+    @ApiStatus.Internal
+    public static void flushLate() {
+        flush(DirectPass.LEVEL);
+        flushHeldHands(frame());
+        frame().holdsHands = false;
+    }
+    //?}
 
     private static void draw(DirectPass pass, PassQueue queue) {
         PassQueue outlineCopies = frame().outlineCopies;
@@ -639,9 +752,17 @@ public final class DirectRenderer {
 
             drawsLastFlush = 0;
             instancesLastFlush = 0;
-            boolean behindWater = pass == DirectPass.LEVEL && frame().sceneDepthTaken;
-            if (pass == DirectPass.LEVEL) {
-                frame().sceneDepthTaken = false;
+            LevelFrame frame = frame();
+            boolean behindWater = pass == DirectPass.LEVEL && frame.sceneDepthTaken;
+            int phase = !behindWater || frame.translucentDepth == 0 ? 0 : frame.covered ? 1 : 2;
+            if (phase != 0) {
+                int unit = TextureUnits.activate(TextureUnits.TRANSLUCENT_DEPTH);
+                glBindTexture(GL_TEXTURE_2D, frame.translucentDepth);
+                TextureUnits.restore(unit);
+            }
+            if (pass == DirectPass.LEVEL && !frame.covered) {
+                frame.sceneDepthTaken = false;
+                frame.translucentDepth = 0;
             }
             if (outlines) {
                 drawOutlines(program, outlineCopies);
@@ -650,7 +771,9 @@ public final class DirectRenderer {
                 DepthRefresh.beforeLevel();
             }
             drawPile(queue, program, false, false);
+            program.translucentPhase(phase);
             drawPile(queue, program, true, behindWater);
+            program.translucentPhase(0);
             if (entityGlints != null) {
                 drawGlint(entityGlints, program, GLINT_ENTITY, glintMatrix(GLINT_ENTITY_X, GLINT_ENTITY_Y));
             }
@@ -700,55 +823,55 @@ public final class DirectRenderer {
 
     /**
      * {@link #flush} of the opaque parts only: blended ones wait for the next {@link #flush} of {@code pass}, so what
-     * vanilla draws in between (clouds) goes behind them, not over. Guest pipelines draw everything at once.
+     * vanilla draws in between (clouds) goes behind them, not over.
      */
     @ApiStatus.Internal
     public static void flushOpaque(DirectPass pass) {
         RenderSystem.assertOnRenderThread();
         PassQueue queue = queue(pass);
-        if (guest != null && guest.active()) {
-            flush(pass);
-            return;
-        }
         LevelFrame frame = frame();
-        for (Batch batch : queue.order) {
-            if (batch.count == 0 || !batch.blended()) {
-                continue;
-            }
-            Batch held = frame.held.like(batch);
-            long from = MemoryUtil.memAddress(batch.instances);
-            for (int i = 0; i < batch.count; i++) {
-                int to = held.reserve();
-                long address = MemoryUtil.memAddress(held.instances) + to;
-                MemoryUtil.memCopy(from + (long) i * ResidentMesh.INSTANCE_STRIDE, address,
-                        ResidentMesh.INSTANCE_STRIDE);
-            }
-            batch.reset();
-        }
+        holdBlended(queue, frame.held);
         draw(pass, queue);
-        if (pass == DirectPass.LEVEL && !frame.held.isEmpty()) {
+        if (pass == DirectPass.LEVEL && !frame.held.isEmpty() && (guest == null || !guest.active())) {
             SceneDepth.getInstance()
                     .capture();
             frame.sceneDepthTaken = true;
         }
     }
 
-    /** {@code held} back into {@code queue}: before a full flush. */
-    private static void restoreHeld(PassQueue heldQueue, PassQueue queue) {
-        for (Batch held : heldQueue.order) {
-            if (held.count == 0) {
-                continue;
-            }
-            Batch batch = queue.like(held);
-            long from = MemoryUtil.memAddress(held.instances);
-            for (int i = 0; i < held.count; i++) {
-                int to = batch.reserve();
-                long address = MemoryUtil.memAddress(batch.instances) + to;
-                MemoryUtil.memCopy(from + (long) i * ResidentMesh.INSTANCE_STRIDE, address,
-                        ResidentMesh.INSTANCE_STRIDE);
+    private static boolean hasBlended(PassQueue queue) {
+        for (Batch batch : queue.order) {
+            if (batch.count > 0 && batch.blended()) {
+                return true;
             }
         }
-        heldQueue.reset();
+        return false;
+    }
+
+    private static void holdBlended(PassQueue queue, PassQueue held) {
+        for (Batch batch : queue.order) {
+            if (batch.count > 0 && batch.blended()) {
+                append(held.like(batch), batch);
+                batch.reset();
+            }
+        }
+    }
+
+    private static void copyHeld(PassQueue held, PassQueue queue) {
+        for (Batch batch : held.order) {
+            if (batch.count > 0) {
+                append(queue.like(batch), batch);
+            }
+        }
+    }
+
+    private static void append(Batch to, Batch from) {
+        to.emissionMask = from.emissionMask;
+        for (int i = 0; i < from.count; i++) {
+            int offset = to.reserve();
+            MemoryUtil.memCopy(MemoryUtil.memAddress(from.instances) + (long) i * ResidentMesh.INSTANCE_STRIDE,
+                    MemoryUtil.memAddress(to.instances) + offset, ResidentMesh.INSTANCE_STRIDE);
+        }
     }
 
     private static List<Batch> live(PassQueue queue) {
@@ -1557,13 +1680,31 @@ public final class DirectRenderer {
         private boolean outlines = true;
         /** Depth before translucent terrain taken: {@link #held} tests against it, not against water's. */
         private boolean sceneDepthTaken;
+        /** Nearest translucent surface, 0 => {@link #held} draws in one piece. */
+        private int translucentDepth;
+        /** Drawing the part of {@link #held} that surface covers. */
+        private boolean covered;
+        /** A {@code renderLevel} frame whose {@link #flushLate} is still to come. */
+        private boolean holdsHands;
+        /** First {@link #heldHands} in use. */
+        private final List<HeldHand> hands = new ArrayList<>();
+        private int heldHands;
 
         void free() {
+            for (HeldHand held : hands) {
+                held.queue.free();
+            }
             level.free();
             shadow.free();
             outlineCopies.free();
             held.free();
         }
+    }
+
+    private static final class HeldHand {
+        private final PassQueue queue = new PassQueue();
+        private final Matrix4f modelView = new Matrix4f();
+        private final Matrix4f projection = new Matrix4f();
     }
 
     private record PaletteKey(GemRenderGltfModel model, @Nullable GltfAnimation clip, int instant) {

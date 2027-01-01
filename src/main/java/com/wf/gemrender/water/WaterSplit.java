@@ -52,6 +52,8 @@ public final class WaterSplit {
 
     private LevelStage pendingStage;
 
+    private LevelStage stage;
+
     private boolean prepassValid;
 
     private boolean armedComposite;
@@ -96,12 +98,14 @@ public final class WaterSplit {
         return CLOUDS && WaterDepthPrepass.CLOUDS_SUPPORTED;
     }
 
-    /** Drops the held stage, whose chunk draws belong to the level it was taken from. */
+    /** Drops the held stages, whose chunk draws belong to the level they were taken from. */
     public void forgetLevel() {
+        stage = null;
         pendingStage = null;
     }
 
     public void onAfterEntities(LevelStage stage) {
+        this.stage = stage;
         oitDrawsLastFrame = oitDrawsThisFrame;
         oitDrawsThisFrame = false;
         prepassValid = false;
@@ -113,6 +117,29 @@ public final class WaterSplit {
         pendingStage = !modeActive() || !supported() || !oitDrawsLastFrame
                 || !programs.ensureCreated() ? null : stage;
     }
+
+    /**
+     * Before translucent terrain, not under Fabulous: depth of the nearest translucent surface in front of the scene,
+     * 0 elsewhere; this frame's prepass when one ran. 0 => nothing translucent on screen.
+     */
+    public int translucentDepth() {
+        if (!WaterDepthPrepass.SUPPORTED || stage == null || !programs.ensureCreated()) {
+            return 0;
+        }
+        if (!prepassValid) {
+            prepassTimer.begin();
+            prepassValid = prepass.run(stage, programs, false);
+            prepassTimer.end();
+        }
+        return prepassValid ? prepass.textureId() : 0;
+    }
+
+    //? if >=1.21.11 && <26.1 {
+    /*/^* {@code translucent}'s depth in a texture of GemRender's own (Fabulous, no prepass running), 0 if unbuilt. ^/
+    public int keepDepth(RenderTarget translucent) {
+        return programs.ensureCreated() ? prepass.keep(translucent, programs) : 0;
+    }
+    *///?}
 
     /** Prepass here, not at AFTER_ENTITIES: Flywheel instances draw after that event => scene depth lacked them. */
     public void beforeOitComposite(OitFramebuffer oit, Runnable resubmit) {

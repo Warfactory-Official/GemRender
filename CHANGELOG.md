@@ -16,6 +16,11 @@
 - Fix (26.1, forced water split): no fallback to instancing when a mod gives the main render target a stencil.
 - GPU paths (sheet compression, light grid, palette compose, volume fields, direct culling and multi-draw) run on a
   3.x context that has the extensions. NVIDIA gives vanilla and NeoForge 21.11+ exactly the 3.x asked for.
+- Direct blended level draws (visors, windscreens) sort against stained glass and water in Fancy and Fabulous (was: drawn
+  over both). Not on 26.1.
+- Shader packs whose translucent entity program does not blend (Photon): blended direct draws use the pack's hand-water /
+  water program (were opaque). Blended hand draws likewise.
+- `CoveredSkins.of(wearer, skin, slim)`: player skin without the texels under worn armour. 26.1: the skin unchanged.
 - Order-independent transparency is drawn after block entities (was: before them), so it sorts against their depth.
 - Dynamic lights work under Iris shader packs (were off): block light level + tint in the pack's own programs, Colorwheel
   included. `Lights.shading()` stays true. Voxy LOD terrain unlit under a pack.

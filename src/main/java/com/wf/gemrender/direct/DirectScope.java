@@ -90,7 +90,7 @@ public final class DirectScope implements AutoCloseable {
         VolumeBuffer volumes = VolumeBuffer.getInstance();
         boolean particlesHidden = particles.boundHidden();
         boolean volumesHidden = volumes.boundHidden();
-        int depth = DirectRenderer.pushLevel(outlines);
+        int depth = DirectRenderer.pushLevel(outlines, levelScope);
         if (POOL.size() < depth) {
             POOL.add(new DirectScope(depth));
         }

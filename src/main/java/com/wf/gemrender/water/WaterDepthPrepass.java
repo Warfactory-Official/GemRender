@@ -339,6 +339,28 @@ final class WaterDepthPrepass {
     }
     *///?}
 
+    //? if >=1.21.11 && <26.1 {
+    /*// Drawn, not copied: a mod's stencil on the main target changes the translucent target's format.
+    int keep(RenderTarget translucent, WaterSplitPrograms programs) {
+        ensureSize(translucent.width, translucent.height);
+        state.saveDeep();
+        try {
+            Vanilla.bindWrite(split);
+            GlStateManager._viewport(0, 0, width, height);
+            GlStateManager._disableScissorTest();
+            GlStateManager._disableBlend();
+            GlStateManager._enableDepthTest();
+            GlStateManager._depthMask(true);
+            GlStateManager._depthFunc(GL11C.GL_ALWAYS);
+            programs.drawDepthCopy(Vanilla.depthTextureId(translucent), 0);
+        } finally {
+            Vanilla.bindWrite(Vanilla.mainTarget());
+            state.restore();
+        }
+        return textureId();
+    }
+    *///?}
+
     /**
      * @return false => nothing translucent and no folded cloud on screen: no split this frame. Else split depth
      * = water / cloud where in front of the scene, 0 elsewhere (front resubmit depth-rejected there; behind

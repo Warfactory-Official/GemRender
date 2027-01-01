@@ -50,6 +50,9 @@ uniform int _gr_bands;
 // Blended parts of the level pass: tested against the depth taken before translucent terrain (water writes depth).
 uniform bool _gr_sceneTest;
 uniform sampler2D _gr_sceneDepth;
+// 1: only behind the nearest translucent surface, 2: the rest. Depth 0 => none there.
+uniform int _gr_translucentPhase;
+uniform sampler2D _gr_translucentDepth;
 uniform float _gr_znear;
 uniform float _gr_zfar;
 
@@ -151,6 +154,14 @@ void main() {
         float n = 2.0 * gl_FragCoord.z - 1.0;
         float linear = 2.0 * _gr_znear * _gr_zfar / (_gr_zfar + _gr_znear - n * (_gr_zfar - _gr_znear));
         if (linear > texelFetch(_gr_sceneDepth, ivec2(gl_FragCoord.xy), 0).r * 1.0005 + 0.0005) {
+            discard;
+        }
+    }
+
+    if (_gr_translucentPhase != 0) {
+        float surface = texelFetch(_gr_translucentDepth, ivec2(gl_FragCoord.xy), 0).r;
+        bool behind = surface > 0.0 && gl_FragCoord.z > surface;
+        if (behind != (_gr_translucentPhase == 1)) {
             discard;
         }
     }

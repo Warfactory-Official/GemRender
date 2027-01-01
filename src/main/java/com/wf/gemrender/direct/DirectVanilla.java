@@ -28,6 +28,11 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.wf.gemrender.render.Vanilla;
 *///?}
+//? if >=1.21.11 && <26.1 {
+/*import com.mojang.blaze3d.ProjectionType;
+import net.minecraft.client.renderer.PerspectiveProjectionMatrixBuffer;
+import org.joml.Matrix4fStack;
+*///?}
 
 public final class DirectVanilla {
     //? if >=1.21.11 {
@@ -90,6 +95,55 @@ public final class DirectVanilla {
         return RenderSystem.getProjectionMatrix();
         //?}
     }
+
+    //? if >=1.21.11 && <26.1 {
+    /*private static PerspectiveProjectionMatrixBuffer heldProjection;
+
+    static void withMatrices(Matrix4f modelView, Matrix4f projection, Runnable draws) {
+        if (heldProjection == null) {
+            heldProjection = new PerspectiveProjectionMatrixBuffer("GemRender held hand");
+        }
+        Matrix4fStack stack = RenderSystem.getModelViewStack();
+        RenderSystem.backupProjectionMatrix();
+        stack.pushMatrix();
+        stack.set(modelView);
+        // getBuffer records the matrix, as mixin.direct26.ProjectionMatrixBufferMixin does for vanilla's.
+        RenderSystem.setProjectionMatrix(heldProjection.getBuffer(projection), ProjectionType.PERSPECTIVE);
+        try {
+            draws.run();
+        } finally {
+            stack.popMatrix();
+            RenderSystem.restoreProjectionMatrix();
+        }
+    }
+    *///?} elif <1.21.11 {
+    static void withMatrices(Matrix4f modelView, Matrix4f projection, Runnable draws) {
+        Matrix4f previous = RenderSystem.getProjectionMatrix();
+        var sorting = RenderSystem.getVertexSorting();
+        var stack = RenderSystem.getModelViewStack();
+        //? if >=1.21 {
+        stack.pushMatrix();
+        stack.set(modelView);
+        //?} else {
+        /*stack.pushPose();
+        stack.setIdentity();
+        stack.mulPoseMatrix(modelView);
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(projection, sorting);
+        try {
+            draws.run();
+        } finally {
+            //? if >=1.21 {
+            stack.popMatrix();
+            //?} else {
+            /*stack.popPose();
+            *///?}
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.setProjectionMatrix(previous, sorting);
+        }
+    }
+    //?}
 
     static Vector3f[] lightDirections() {
         //? if >=1.21.11 {

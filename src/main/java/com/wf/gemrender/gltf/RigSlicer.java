@@ -172,7 +172,7 @@ final class RigSlicer {
         };
     }
 
-    private static int[] indices(MeshPrimitiveModel primitive, int count) {
+    static int[] indices(MeshPrimitiveModel primitive, int count) {
         AccessorModel accessor = primitive.getIndices();
         int[] out;
         if (accessor == null) {

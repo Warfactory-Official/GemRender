@@ -14,6 +14,7 @@ import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.pipeline.programs.ShaderCreator;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
+import net.irisshaders.iris.shaderpack.loading.ProgramId;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.targets.RenderTargets;
@@ -91,7 +92,7 @@ final class GuestPrograms {
     @Nullable
     static ForwardOit oit(IrisRenderingPipeline pipeline, Role role) {
         return OIT.computeIfAbsent(role, key -> {
-            ProgramSource source = role.shadow ? null : resolver(pipeline).resolveNullable(role.programId);
+            ProgramSource source = role.shadow ? null : source(pipeline, role);
             ForwardOit oit = source == null ? null : ForwardOit.of(source);
             if (oit != null && !GuestOit.supports(oit)) {
                 GemRender.LOGGER.info("Guest OIT off for {}: {} coefficient sets exceed the texture units",
@@ -108,10 +109,30 @@ final class GuestPrograms {
         return ((IrisRenderingPipelineAccessor) pipeline).gemrender$resolver();
     }
 
+    /**
+     * A translucent role whose own program resolves to an opaque writer (pack ships or enables none: Photon before
+     * 26.1 falls back to its G-buffer entities) takes the pack's forward translucent hand or water program.
+     */
+    @Nullable
+    private static ProgramSource source(IrisRenderingPipeline pipeline, Role role) {
+        ProgramFallbackResolver resolver = resolver(pipeline);
+        ProgramSource own = resolver.resolveNullable(role.programId);
+        if (!role.translucent() || own != null && ForwardOit.blends(own)) {
+            return own;
+        }
+        for (ProgramId id : new ProgramId[] {ProgramId.HandWater, ProgramId.Water}) {
+            ProgramSource forward = resolver.resolveNullable(id);
+            if (forward != null && ForwardOit.blends(forward)) {
+                return forward;
+            }
+        }
+        return own;
+    }
+
     @Nullable
     private static GuestProgram build(IrisRenderingPipeline pipeline, Key key) {
         Role role = key.role();
-        ProgramSource source = resolver(pipeline).resolveNullable(role.programId);
+        ProgramSource source = source(pipeline, role);
         if (source == null) {
             GemRender.LOGGER.warn("Shaderpack has no program for {}; GemRender {} copies are not drawn under it",
                     role.programId, role.name()

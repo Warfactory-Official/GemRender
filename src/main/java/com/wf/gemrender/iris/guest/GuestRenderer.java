@@ -104,7 +104,7 @@ final class GuestRenderer {
             }
 
             Role opaque = pass == DirectPass.HAND ? Role.HAND : Role.ENTITIES;
-            Role translucent = pass == DirectPass.HAND ? Role.HAND : Role.ENTITIES_TRANSLUCENT;
+            Role translucent = pass == DirectPass.HAND ? Role.HAND_TRANSLUCENT : Role.ENTITIES_TRANSLUCENT;
             List<DirectGuest.Batch> blended = new ArrayList<>();
             for (DirectGuest.Batch batch : batches) {
                 DirectMaterial material = batch.material();

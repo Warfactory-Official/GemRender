@@ -11,6 +11,7 @@ import com.wf.gemrender.render.BoneBuffer;
 import com.wf.gemrender.render.ComputeBindings;
 import com.wf.gemrender.texture.PaintArray;
 import com.wf.gemrender.render.MorphBuffer;
+import com.wf.gemrender.render.TextureUnits;
 import com.wf.gemrender.render.Vanilla;
 import com.wf.gemrender.volume.SceneDepth;
 import net.minecraft.client.Minecraft;
@@ -58,6 +59,7 @@ final class DirectProgram {
     private int alphaCutoffLoc;
     private int bandsLoc;
     private int sceneTestLoc;
+    private int translucentPhaseLoc;
     private int znearLoc;
     private int zfarLoc;
     private int opaqueLoc;
@@ -176,6 +178,7 @@ final class DirectProgram {
             alphaCutoffLoc = glGetUniformLocation(program, "_gr_alphaCutoff");
             bandsLoc = glGetUniformLocation(program, "_gr_bands");
             sceneTestLoc = glGetUniformLocation(program, "_gr_sceneTest");
+            translucentPhaseLoc = glGetUniformLocation(program, "_gr_translucentPhase");
             znearLoc = glGetUniformLocation(program, "_gr_znear");
             zfarLoc = glGetUniformLocation(program, "_gr_zfar");
             opaqueLoc = glGetUniformLocation(program, "_gr_opaquePass");
@@ -199,6 +202,7 @@ final class DirectProgram {
             glUniform1i(glGetUniformLocation(program, "_gr_glintTex"), DirectRenderer.UNIT_GLINT);
             glUniform1i(glGetUniformLocation(program, "_gr_sceneDepth"),
                     SceneDepth.TEXTURE_UNIT);
+            glUniform1i(glGetUniformLocation(program, "_gr_translucentDepth"), TextureUnits.TRANSLUCENT_DEPTH);
             glUniform1i(glGetUniformLocation(program, "_gemrender_bones"), BoneBuffer.direct()
                     .unit());
             glUniform1i(glGetUniformLocation(program, "_gemrender_morphs"), MorphBuffer.TEXTURE_UNIT);
@@ -278,6 +282,11 @@ final class DirectProgram {
 
     void bands(int bands) {
         glUniform1i(bandsLoc, bands);
+    }
+
+    /** 0 everything, 1 only what a translucent surface covers, 2 the rest. */
+    void translucentPhase(int phase) {
+        glUniform1i(translucentPhaseLoc, phase);
     }
 
     void sceneTest(boolean on) {

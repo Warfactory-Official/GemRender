@@ -6,8 +6,8 @@ import net.irisshaders.iris.shaderpack.loading.ProgramId;
 enum Role {
     ENTITIES(ProgramId.Entities, false),
     ENTITIES_TRANSLUCENT(ProgramId.EntitiesTrans, false),
-    // Iris draws non-block translucent items in its solid hand pass, with the solid hand program.
     HAND(ProgramId.Hand, false),
+    HAND_TRANSLUCENT(ProgramId.HandWater, false),
     GLINT(ProgramId.ArmorGlint, false),
     //? if >=1.21 {
     SHADOW(ProgramId.ShadowEntities, true);
@@ -21,5 +21,9 @@ enum Role {
     Role(ProgramId programId, boolean shadow) {
         this.programId = programId;
         this.shadow = shadow;
+    }
+
+    boolean translucent() {
+        return this == ENTITIES_TRANSLUCENT || this == HAND_TRANSLUCENT;
     }
 }

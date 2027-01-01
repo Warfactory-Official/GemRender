@@ -19,5 +19,8 @@ public final class DirectReload {
         LayerRig.invalidate();
         EntityCapture.invalidate();
         //?}
+        //? if <26.1 {
+        CoveredSkins.clear();
+        //?}
     }
 }

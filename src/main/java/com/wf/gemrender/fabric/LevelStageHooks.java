@@ -56,19 +56,19 @@ public final class LevelStageHooks {
     }
 
     private static void afterEntities(WorldRenderContext context) {
-        Vanilla.intoMainTarget(LevelStageHooks::directFlush);
+        Vanilla.intoMainTarget(LevelStageHooks::directFlushOpaque);
         waterAfterEntities(new LevelStage(context.sectionState()));
     }
 
     private static void beforeTranslucent(WorldRenderContext context) {
-        Vanilla.intoMainTarget(LevelStageHooks::directFlush);
+        Vanilla.intoMainTarget(LevelStageHooks::directFlushOpaque);
     }
 
     // After the translucent terrain, unlike 26.1's END_MAIN, which has a hook of its own for that. Still before
-    // the clouds, so the split's after-weather half is mixin.LevelRendererFrameMixin's.
+    // the clouds, so the split's after-weather half and the direct path's blended parts are
+    // mixin.LevelRendererFrameMixin's.
     private static void endMain(WorldRenderContext context) {
         waterAfterTranslucent();
-        Vanilla.intoMainTarget(LevelStageHooks::directFlush);
     }
     *///?} else {
     public static void init() {
@@ -79,12 +79,12 @@ public final class LevelStageHooks {
     }
 
     private static void afterEntities(WorldRenderContext context) {
-        directFlush();
+        directFlushOpaque();
         waterAfterEntities(stageOf(context));
     }
 
     private static void beforeDebugRender(WorldRenderContext context) {
-        directFlush();
+        directFlushOpaque();
     }
 
     private static void afterTranslucent(WorldRenderContext context) {
@@ -92,7 +92,6 @@ public final class LevelStageHooks {
     }
 
     private static void last(WorldRenderContext context) {
-        directFlush();
         waterAfterWeather();
     }
     //?}
@@ -127,8 +126,15 @@ public final class LevelStageHooks {
     private static void directFlush() {
         DirectRenderer.flush(DirectPass.LEVEL);
     }
+
+    private static void directFlushOpaque() {
+        DirectRenderer.flushOpaque(DirectPass.LEVEL);
+    }
     //?} else {
     /*private static void directFlush() {
+    }
+
+    private static void directFlushOpaque() {
     }
     *///?}
 
