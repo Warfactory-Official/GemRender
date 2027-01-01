@@ -63,13 +63,6 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied, Range
             return reject(source, buffers.length + " draw buffers");
         }
 
-        BlendModeOverride override = source.getDirectives()
-                .getBlendModeOverride()
-                .orElse(null);
-        BlendMode global = override == null
-                ? new BlendMode(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-                : ((BlendModeOverrideAccessor) override).gemrender$blendMode();
-
         boolean[] premultiplied = new boolean[buffers.length];
         Range[] ranges = new Range[buffers.length];
         for (int slot = 0; slot < buffers.length; slot++) {
@@ -83,13 +76,7 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied, Range
             if (name.endsWith("I")) {
                 return reject(source, "colortex" + buffers[slot] + " has unsupported format " + format);
             }
-            BlendMode mode = global;
-            for (BufferBlendInformation buffer : source.getDirectives()
-                    .getBufferBlendOverrides()) {
-                if (buffer.index() == buffers[slot]) {
-                    mode = buffer.blendMode();
-                }
-            }
+            BlendMode mode = mode(source, buffers[slot]);
             // RGB targets discard alpha, so their alpha factors do not affect storage.
             if (mode == null || mode.dstRgb() != GL_ONE_MINUS_SRC_ALPHA
                     || mode.srcRgb() != GL_SRC_ALPHA && mode.srcRgb() != GL_ONE
@@ -105,6 +92,34 @@ record ForwardOit(int[] drawBuffers, int[] ranks, boolean[] premultiplied, Range
         GemRender.LOGGER.info("Guest OIT on {}: targets {} ranks {}", source.getName(), Arrays.toString(buffers),
                 Arrays.toString(ranks));
         return new ForwardOit(buffers, ranks, premultiplied, ranges);
+    }
+
+    /** {@code null}: blending off for {@code buffer}. */
+    @Nullable
+    private static BlendMode mode(ProgramSource source, int buffer) {
+        for (BufferBlendInformation information : source.getDirectives()
+                .getBufferBlendOverrides()) {
+            if (information.index() == buffer) {
+                return information.blendMode();
+            }
+        }
+        BlendModeOverride override = source.getDirectives()
+                .getBlendModeOverride()
+                .orElse(null);
+        return override == null
+                ? new BlendMode(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                : ((BlendModeOverrideAccessor) override).gemrender$blendMode();
+    }
+
+    /** Any draw buffer blended. */
+    static boolean blends(ProgramSource source) {
+        for (int buffer : source.getDirectives()
+                .getDrawBuffers()) {
+            if (mode(source, buffer) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean sourceOverAlpha(BlendMode mode) {

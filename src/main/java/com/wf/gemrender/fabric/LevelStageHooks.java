@@ -53,12 +53,12 @@ public final class LevelStageHooks {
     }
 
     private static void afterEntities(WorldRenderContext context) {
-        directFlush();
+        directFlushOpaque();
         waterAfterEntities(stageOf(context));
     }
 
     private static void beforeDebugRender(WorldRenderContext context) {
-        directFlush();
+        directFlushOpaque();
     }
 
     private static void afterTranslucent(WorldRenderContext context) {
@@ -66,7 +66,6 @@ public final class LevelStageHooks {
     }
 
     private static void last(WorldRenderContext context) {
-        directFlush();
         waterAfterWeather();
     }
     //?}
@@ -101,8 +100,15 @@ public final class LevelStageHooks {
     private static void directFlush() {
         DirectRenderer.flush(DirectPass.LEVEL);
     }
+
+    private static void directFlushOpaque() {
+        DirectRenderer.flushOpaque(DirectPass.LEVEL);
+    }
     //?} else {
     /*private static void directFlush() {
+    }
+
+    private static void directFlushOpaque() {
     }
     *///?}
 

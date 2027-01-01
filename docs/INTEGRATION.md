@@ -1185,6 +1185,8 @@ ArmorAppearances.register(Items.IRON_HELMET, new ArmorAppearance() {
 - Custom layers (backpack, lamp): `ArmorAppearances.draw(wearer, parentModel, stack, slot, appearance, pose, light,
   overlay)` -> `WornPose`; `node(name, out)` = node matrix in the layer's `PoseStack` space, valid until that
   appearance's next draw.
+- Skin under armour: `CoveredSkins.of(wearer, skin, slim)` = skin with the texels under registered, rig-patched pieces
+  cut out (64 x 64 layout, alpha-tested material); openings keep a one-texel rim, blended materials cover nothing.
 - Wearer body with more joints (elbows, knees, waist): its mod calls `ArmorAppearances.setRig(ArmorRig)`; armour
   declared through `GemRenderModels.armor(asset)` imports with the rig's `RigPatch`, `ArmorRig.pose` runs after the
   part poses each draw. AHF ships one.
@@ -1211,7 +1213,7 @@ share a single palette.
 | Pass | Contains | Flushed at |
 |---|---|---|
 | `GUI` | inventories, hotbars, anything through `GuiGraphics`, and any entity rendered into a screen | `GuiGraphics.flush()` |
-| `LEVEL` | armour, third-person held, dropped items, frames, block entity renderers | opaque after entities and after block entities; blended after weather (`flushOpaque`: held instances keep a copy of their bone data, bases rebased), so clouds stay behind them. Iris guest / Fabric / 26.1: all at once |
+| `LEVEL` | armour, third-person held, dropped items, frames, block entity renderers | opaque after entities and after block entities; blended held (bone data copied, bases rebased): fragments behind the nearest translucent terrain before it, the rest after weather. Iris guest: blended after the pack's deferred passes. 26.1: all at once |
 | `HAND` | the first-person hand | the tail of the hand render |
 
 Those are vanilla's own flush points, not points of GemRender's choosing, which is what makes deferring
@@ -1373,9 +1375,10 @@ try (DirectScope scope = DirectScope.open(false)) {
 - **Blended geometry is not sorted.** The world path answers transparency with OIT; here blended
   batches are drawn after opaque ones but in queue order within that, so two blended items can
   composite wrongly against each other. Alpha-masked geometry, which is nearly all of it, is unaffected.
-- **Shader packs.** This path draws with its own program, so a pack neither shades it nor breaks it;
-  it looks the same under a pack as without one. That is the opposite of the world path's behaviour
-  (§9).
+- **Glass under a shader pack writes depth**, as the pack's own translucent entities do: translucent terrain behind it is
+  not drawn through it.
+- **Shader packs.** Drawn through the pack's own programs (Iris guest); a translucent entity / hand program that does not
+  blend is replaced by the pack's hand-water or water program.
 
 ## 7. Particles
 
@@ -2396,6 +2399,7 @@ The types a consumer actually touches.
 | `ItemAppearance` | what a stack looks like per context: `model`, `clip`, `seconds`, `blend`, `transform`, `variant`, `tint`, `slots`, `glint` |
 | `ArmorAppearances` | worn armour per item: `register`, `get`, `draw` (custom layers) -> `WornPose`, `setRig` / `rig` |
 | `ArmorAppearance` | which model a piece draws per slot: `model`, `variant`, `tint`, `slots`, `glint`, `bones`, `space`, `attachments` |
+| `CoveredSkins` | player skin minus what worn armour hides: `of` |
 | `ArmorRig` | wearer body joints: `patch`, `pose`; `DEFAULT_BONES`, `PARTS` |
 | `EntityAppearances` / `EntityAppearance` | living entity model replacement: `register` (entity type or model class); `model`, `pose`, `slots`, `glint`, `parts(model, rig)` |
 | `PartRig` / `LayerRig` | nodes posed from vanilla parts (`BY_NAME`, `of`, `space`, `Y_UP`); a vanilla layer as a model (`bake`, `supplier`) |

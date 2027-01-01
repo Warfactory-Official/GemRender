@@ -15,6 +15,9 @@ public final class TextureUnits {
 
     public static final int VOLUME_NOISE = Integer.getInteger("gemrender.volumenoiseunit", 16);
 
+    /** 2D target of the volume noise unit (3D target there): no free unit left beside the multi program's arrays. */
+    public static final int TRANSLUCENT_DEPTH = VOLUME_NOISE;
+
     public static final int SCENE_DEPTH = Integer.getInteger("gemrender.scenedepthunit", 17);
 
     public static final int VOLUME_FIELD = Integer.getInteger("gemrender.volumefieldunit", 18);

@@ -52,6 +52,8 @@ public final class WaterSplit {
 
     private LevelStage pendingStage;
 
+    private LevelStage stage;
+
     private boolean prepassValid;
 
     private boolean armedComposite;
@@ -97,6 +99,7 @@ public final class WaterSplit {
     }
 
     public void onAfterEntities(LevelStage stage) {
+        this.stage = stage;
         oitDrawsLastFrame = oitDrawsThisFrame;
         oitDrawsThisFrame = false;
         prepassValid = false;
@@ -107,6 +110,22 @@ public final class WaterSplit {
 
         pendingStage = !modeActive() || !WaterDepthPrepass.SUPPORTED || !oitDrawsLastFrame
                 || !programs.ensureCreated() ? null : stage;
+    }
+
+    /**
+     * Before translucent terrain, not under Fabulous: depth of the nearest translucent surface in front of the scene,
+     * 0 elsewhere; this frame's prepass when one ran. 0 => nothing translucent on screen.
+     */
+    public int translucentDepth() {
+        if (!WaterDepthPrepass.SUPPORTED || stage == null || !programs.ensureCreated()) {
+            return 0;
+        }
+        if (!prepassValid) {
+            prepassTimer.begin();
+            prepassValid = prepass.run(stage, programs, false);
+            prepassTimer.end();
+        }
+        return prepassValid ? prepass.textureId() : 0;
     }
 
     /** Prepass here, not at AFTER_ENTITIES: Flywheel instances draw after that event => scene depth lacked them. */

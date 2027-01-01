@@ -44,8 +44,6 @@ public final class DirectEvents {
         if (stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES
                 || stage == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
             DirectRenderer.flushOpaque(DirectPass.LEVEL);
-        } else if (stage == RenderLevelStageEvent.Stage.AFTER_WEATHER) {
-            DirectRenderer.flush(DirectPass.LEVEL);
         }
     }
     //?}

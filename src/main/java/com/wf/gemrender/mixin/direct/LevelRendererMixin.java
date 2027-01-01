@@ -24,6 +24,29 @@ public class LevelRendererMixin {
     private void gemrender$lateOit(CallbackInfo ci) {
         LateOit.draw();
     }
+
+    // After every other injector there: Iris's deferred passes have run.
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE_STRING",
+            target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V",
+            args = "ldc=translucent", shift = At.Shift.AFTER))
+    private void gemrender$beforeTranslucent(CallbackInfo ci) {
+        DirectRenderer.beforeTranslucent();
+    }
+
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE_STRING",
+            target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V",
+            args = "ldc=string"))
+    private void gemrender$afterTranslucent(CallbackInfo ci) {
+        DirectRenderer.afterTranslucent();
+    }
+
+    // Not AFTER_WEATHER: under Fabulous the targets are composited after it; on 1.20.1 the view is on the model-view
+    // stack there, and poses already carry it.
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/LevelRenderer;renderDebug(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/Camera;)V"))
+    private void gemrender$late(CallbackInfo ci) {
+        DirectRenderer.flushLate();
+    }
     //?}
 
     @Inject(method = "renderLevel", at = @At("RETURN"))

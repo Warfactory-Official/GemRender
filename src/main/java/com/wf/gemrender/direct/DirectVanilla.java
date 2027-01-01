@@ -91,6 +91,35 @@ public final class DirectVanilla {
         //?}
     }
 
+    //? if <26.1 {
+    static void withMatrices(Matrix4f modelView, Matrix4f projection, Runnable draws) {
+        Matrix4f previous = RenderSystem.getProjectionMatrix();
+        var sorting = RenderSystem.getVertexSorting();
+        var stack = RenderSystem.getModelViewStack();
+        //? if >=1.21 {
+        stack.pushMatrix();
+        stack.set(modelView);
+        //?} else {
+        /*stack.pushPose();
+        stack.setIdentity();
+        stack.mulPoseMatrix(modelView);
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(projection, sorting);
+        try {
+            draws.run();
+        } finally {
+            //? if >=1.21 {
+            stack.popMatrix();
+            //?} else {
+            /*stack.popPose();
+            *///?}
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.setProjectionMatrix(previous, sorting);
+        }
+    }
+    //?}
+
     static Vector3f[] lightDirections() {
         //? if >=26.1 {
 		/*return switch (entry) {

@@ -33,6 +33,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -75,7 +77,26 @@ public final class GltfImporter {
                 .getResourceOrThrow(location)
                 .open()) {
             GltfModel gltf = new GltfModelReader().readWithoutReferences(MeshoptGlb.expand(in));
-            return convert(gltf, location, id, variants, patch == null ? Map.of() : patch(gltf, patch));
+            if (patch == null) {
+                return convert(gltf, location, id, variants, Map.of());
+            }
+            Map<ResourceLocation, ResourceLocation> swaps = variants.get(0);
+            SkinCover cover = SkinCover.of(gltf, m -> {
+                ResourceLocation own = texture(m.getBaseColorTexture(), false);
+                return own == null ? null : swaps.getOrDefault(own, own);
+            }, GltfImporter::image);
+            GemRenderGltfModel model = convert(gltf, location, id, variants, patch(gltf, patch));
+            SkinCover.put(model, cover);
+            return model;
+        }
+    }
+
+    private static BufferedImage image(ResourceLocation location) throws IOException {
+        try (InputStream in = Minecraft.getInstance()
+                .getResourceManager()
+                .getResourceOrThrow(location)
+                .open()) {
+            return ImageIO.read(in);
         }
     }
 
