@@ -151,7 +151,7 @@ public final class ParticleRegion implements AutoCloseable {
             current = null;
         }
         if (current == null) {
-            current = new Space(level, mc.player != null ? mc.player.position() : cam);
+            current = new Space(level, cam);
             current.partial = current.resolveModels();
             VisualizationManager.get(level)
                     .effects()
