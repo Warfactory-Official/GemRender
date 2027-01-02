@@ -47,6 +47,7 @@ public final class GemRenderRopeTypes {
                         .vector("shape", FloatRepr.FLOAT, 4)
                         .vector("sway", FloatRepr.FLOAT, 4)
                         .vector("sphere", FloatRepr.FLOAT, 4)
+                        .vector("bow", FloatRepr.FLOAT, 3)
                         .build())
                 .writer((ptr, instance) -> {
                     MemoryUtil.memPutByte(ptr, instance.red);
@@ -73,6 +74,9 @@ public final class GemRenderRopeTypes {
                     MemoryUtil.memPutFloat(ptr + 72, instance.sphere.y);
                     MemoryUtil.memPutFloat(ptr + 76, instance.sphere.z);
                     MemoryUtil.memPutFloat(ptr + 80, instance.sphere.w);
+                    MemoryUtil.memPutFloat(ptr + 84, instance.bow.x);
+                    MemoryUtil.memPutFloat(ptr + 88, instance.bow.y);
+                    MemoryUtil.memPutFloat(ptr + 92, instance.bow.z);
                 })
                 .vertexShader(vertexShader)
                 .cullShader(cullShader)

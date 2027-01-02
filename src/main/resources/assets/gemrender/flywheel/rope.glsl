@@ -12,26 +12,35 @@ struct GemRenderRope {
     float uvScale;
     float twist;
     vec4 sway;// amplitude, frequency (rad/s), phase, waves along the rope
+    vec3 bow;// unit, the way the sag goes
 };
 
 vec3 gemrender_ropePoint(in GemRenderRope r, float t) {
-    return mix(r.a, r.b, t) - vec3(0.0, r.sag * 4.0 * t * (1.0 - t), 0.0);
+    return mix(r.a, r.b, t) + r.bow * (r.sag * 4.0 * t * (1.0 - t));
 }
 
 
 vec3 gemrender_ropeTangent(in GemRenderRope r, float t) {
-    return (r.b - r.a) - vec3(0.0, r.sag * 4.0 * (1.0 - 2.0 * t), 0.0);
+    return (r.b - r.a) + r.bow * (r.sag * 4.0 * (1.0 - 2.0 * t));
+}
+
+
+// The reference is against the bow, so every tangent crosses it the same way and no ring flips.
+void gemrender_ropeFrame(vec3 tangent, vec3 bow, out vec3 forward, out vec3 n1, out vec3 n2) {
+    float len = length(tangent);
+    forward = len > 1e-6 ? tangent / len : vec3(0.0, 1.0, 0.0);
+
+    vec3 up = -bow;
+    vec3 reference = abs(dot(forward, up)) <= 0.999 ? up
+            : abs(up.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+
+    n1 = normalize(cross(forward, reference));
+    n2 = cross(n1, forward);
 }
 
 
 void gemrender_ropeFrame(vec3 tangent, out vec3 forward, out vec3 n1, out vec3 n2) {
-    float len = length(tangent);
-    forward = len > 1e-6 ? tangent / len : vec3(0.0, 1.0, 0.0);
-
-    vec3 reference = abs(forward.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-
-    n1 = normalize(cross(forward, reference));
-    n2 = cross(n1, forward);
+    gemrender_ropeFrame(tangent, vec3(0.0, -1.0, 0.0), forward, n1, n2);
 }
 
 

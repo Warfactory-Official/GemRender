@@ -25,6 +25,9 @@ public class RopeInstance extends ColoredLitInstance {
 
     public final Vector4f sphere = new Vector4f(0.0f, 0.0f, 0.0f, 1.0f);
 
+    /** Unit vector the sag goes. */
+    public final Vector3f bow = new Vector3f(0.0f, -1.0f, 0.0f);
+
     public RopeInstance(InstanceType<? extends RopeInstance> type, InstanceHandle handle) {
         super(type, handle);
     }
@@ -40,7 +43,20 @@ public class RopeInstance extends ColoredLitInstance {
     }
 
     /**
-     * How far the rope droops below the straight line between its ends, in blocks, at its deepest.
+     * The direction the rope bows in, any length but zero; down by default. Set it before {@link #slack} or
+     * {@link #length}, which solve along it. A part along the rope does not bow it.
+     */
+    public RopeInstance bow(float x, float y, float z) {
+        float len = (float) Math.sqrt(x * x + y * y + z * z);
+        if (!(len > 0.0f)) {
+            throw new IllegalArgumentException("bow has no direction");
+        }
+        bow.set(x / len, y / len, z / len);
+        return write();
+    }
+
+    /**
+     * How far the rope bows off the straight line between its ends, in blocks, at its deepest.
      */
     public RopeInstance sag(float sag) {
         shape.x = Math.max(0.0f, sag);
@@ -53,12 +69,12 @@ public class RopeInstance extends ColoredLitInstance {
      * the answer is the same for all several hundred vertices.
      */
     public RopeInstance slack(float slack) {
-        return sag(RopeCurve.sagForSlack(a.x, a.y, a.z, b.x, b.y, b.z, slack));
+        return sag(RopeCurve.sagForSlack(a.x, a.y, a.z, b.x, b.y, b.z, bow.x, bow.y, bow.z, slack));
     }
 
     /** Sets the sag so the rope is exactly {@code length} blocks of rope, however its ends move. */
     public RopeInstance length(float length) {
-        return sag(RopeCurve.sagForLength(a.x, a.y, a.z, b.x, b.y, b.z, length));
+        return sag(RopeCurve.sagForLength(a.x, a.y, a.z, b.x, b.y, b.z, bow.x, bow.y, bow.z, length));
     }
 
     public RopeInstance radius(float radius) {
@@ -109,7 +125,7 @@ public class RopeInstance extends ColoredLitInstance {
      * Recomputes the cull sphere from the current endpoints, sag, radius and sway.
      */
     public RopeInstance refresh() {
-        RopeCurve.sphere(sphere, a.x, a.y, a.z, b.x, b.y, b.z, shape.x, shape.y + sway.x);
+        RopeCurve.sphere(sphere, a.x, a.y, a.z, b.x, b.y, b.z, bow.x, bow.y, bow.z, shape.x, shape.y + sway.x);
         return write();
     }
 }

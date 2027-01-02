@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Ropes: `RopeInstance.bow` sets the direction of the sag (default down). Rope instance layout 84 -> 96 bytes; custom
+  rope shaders copy `i.bow` into `GemRenderRope.bow`.
+
 ## 0.2.2
 
 - Minecraft 1.21.11 on NeoForge and Fabric. Flywheel has no 1.21.11 release, so Create Fly's port is built into the jar

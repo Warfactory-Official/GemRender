@@ -6,8 +6,8 @@ import org.joml.Vector4f;
 /**
  * The curve a rope hangs in, and the Java half of {@code rope.glsl}.
  *
- * <p>A rope is a straight line between its endpoints plus a quadratic sag along -Y:
- * {@code P(t) = A + (B - A) t + sag * 4t(1 - t) * -Y}. That is a parabola, which is the shape a
+ * <p>A rope is a straight line between its endpoints plus a quadratic sag along a unit vector, the bow:
+ * {@code P(t) = A + (B - A) t + sag * 4t(1 - t) * bow}, with {@code bow = -Y} in every method that takes none. That is a parabola, which is the shape a
  * uniformly loaded cable takes and the standard approximation to a catenary.
  *
  * <p><b>It is deliberately not a catenary.</b> The closed-form catenary is a function of horizontal
@@ -42,8 +42,14 @@ public final class RopeCurve {
      */
     public static Vector3f point(Vector3f out, float ax, float ay, float az,
                                  float bx, float by, float bz, float sag, float t) {
+        return point(out, ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, sag, t);
+    }
+
+    public static Vector3f point(Vector3f out, float ax, float ay, float az, float bx, float by, float bz,
+                                 float bowX, float bowY, float bowZ, float sag, float t) {
         float drop = sag * 4.0f * t * (1.0f - t);
-        return out.set(ax + (bx - ax) * t, ay + (by - ay) * t - drop, az + (bz - az) * t);
+        return out.set(ax + (bx - ax) * t + bowX * drop, ay + (by - ay) * t + bowY * drop,
+                az + (bz - az) * t + bowZ * drop);
     }
 
     /**
@@ -52,7 +58,13 @@ public final class RopeCurve {
      */
     public static Vector3f tangent(Vector3f out, float ax, float ay, float az,
                                    float bx, float by, float bz, float sag, float t) {
-        return out.set(bx - ax, (by - ay) - sag * 4.0f * (1.0f - 2.0f * t), bz - az);
+        return tangent(out, ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, sag, t);
+    }
+
+    public static Vector3f tangent(Vector3f out, float ax, float ay, float az, float bx, float by, float bz,
+                                   float bowX, float bowY, float bowZ, float sag, float t) {
+        float slope = sag * 4.0f * (1.0f - 2.0f * t);
+        return out.set(bx - ax + bowX * slope, by - ay + bowY * slope, bz - az + bowZ * slope);
     }
 
     /**
@@ -63,7 +75,12 @@ public final class RopeCurve {
      */
     public static void frame(float ax, float ay, float az, float bx, float by, float bz,
                              float sag, float t, Vector3f[] out) {
-        Vector3f forward = tangent(out[0], ax, ay, az, bx, by, bz, sag, t);
+        frame(ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, sag, t, out);
+    }
+
+    public static void frame(float ax, float ay, float az, float bx, float by, float bz,
+                             float bowX, float bowY, float bowZ, float sag, float t, Vector3f[] out) {
+        Vector3f forward = tangent(out[0], ax, ay, az, bx, by, bz, bowX, bowY, bowZ, sag, t);
 
         float len = forward.length();
         if (len > 1.0e-6f) {
@@ -72,9 +89,10 @@ public final class RopeCurve {
             forward.set(0.0f, 1.0f, 0.0f);
         }
 
-        Vector3f reference = Math.abs(forward.y) > 0.999f
-                ? new Vector3f(1.0f, 0.0f, 0.0f)
-                : new Vector3f(0.0f, 1.0f, 0.0f);
+        Vector3f reference = new Vector3f(-bowX, -bowY, -bowZ);
+        if (Math.abs(forward.dot(reference)) > 0.999f) {
+            reference = Math.abs(bowX) < 0.9f ? new Vector3f(1.0f, 0.0f, 0.0f) : new Vector3f(0.0f, 1.0f, 0.0f);
+        }
 
         forward.cross(reference, out[1]).normalize();
         out[1].cross(forward, out[2]);
@@ -85,16 +103,23 @@ public final class RopeCurve {
      */
     public static float length(float ax, float ay, float az,
                                float bx, float by, float bz, float sag) {
+        return length(ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, sag);
+    }
+
+    public static float length(float ax, float ay, float az, float bx, float by, float bz,
+                               float bowX, float bowY, float bowZ, float sag) {
         double dx = bx - ax;
         double dy = by - ay;
         double dz = bz - az;
-        double flat = dx * dx + dz * dz;
 
         double total = 0.0;
         for (int i = 0; i < QUADRATURE; i++) {
             double t = 0.5 * (GL_X[i] + 1.0);
-            double slope = dy - sag * 4.0 * (1.0 - 2.0 * t);
-            total += GL_W[i] * Math.sqrt(flat + slope * slope);
+            double bend = sag * 4.0 * (1.0 - 2.0 * t);
+            double x = dx + bowX * bend;
+            double y = dy + bowY * bend;
+            double z = dz + bowZ * bend;
+            total += GL_W[i] * Math.sqrt(x * x + z * z + y * y);
         }
         return (float) (total * 0.5);
     }
@@ -106,16 +131,21 @@ public final class RopeCurve {
      * <p>Arc length is strictly increasing in sag, so this bisects rather than iterating Newton on a
      * derivative that has to be integrated too. Bisection always answers.
      *
-     * <p><b>Meaningless as the rope approaches vertical, and it will not say so.</b> The sag is along
-     * -Y, so on a rope whose ends share a column it moves points <em>along</em> the rope rather than
-     * away from it: the length is insensitive to it until the curve doubles back, and then jumps. A
-     * 20-block vertical rope asked for 1% of slack is handed a sag of 5.7 — which is length-correct,
-     * draws in exactly the same place, and crams half the texture's repeats into the bottom fifth.
-     * For anything hanging straight down, including a mooring, set {@link RopeInstance#sag} directly;
-     * zero is right for a taut one and the shape is identical either way.
+     * <p><b>Meaningless as the chord approaches the bow's direction, and it will not say so.</b> The sag then moves
+     * points <em>along</em> the rope rather than away from it: the length is insensitive to it until the curve
+     * doubles back, and then jumps. A 20-block vertical rope bowing down asked for 1% of slack is handed a sag of
+     * 5.7: length-correct, drawn in exactly the same place, with half the texture's repeats crammed into the
+     * bottom fifth. For anything hanging straight down, including a mooring, set {@link RopeInstance#sag} directly;
+     * zero is right for a taut one and the shape is identical either way. A weightless one takes a
+     * {@link RopeInstance#bow} across the chord instead.
      */
     public static float sagForLength(float ax, float ay, float az,
                                      float bx, float by, float bz, float wanted) {
+        return sagForLength(ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, wanted);
+    }
+
+    public static float sagForLength(float ax, float ay, float az, float bx, float by, float bz,
+                                     float bowX, float bowY, float bowZ, float wanted) {
         float chord = chord(ax, ay, az, bx, by, bz);
         if (!(wanted > chord)) {
             return 0.0f;
@@ -123,7 +153,7 @@ public final class RopeCurve {
 
         // Grow the bracket until it is long enough. Doubling terminates: length grows without bound.
         float high = Math.max(wanted - chord, 1.0e-3f);
-        while (length(ax, ay, az, bx, by, bz, high) < wanted && high < 1.0e6f) {
+        while (length(ax, ay, az, bx, by, bz, bowX, bowY, bowZ, high) < wanted && high < 1.0e6f) {
             high *= 2.0f;
         }
 
@@ -133,7 +163,7 @@ public final class RopeCurve {
             if (mid <= low || mid >= high) {
                 break;
             }
-            if (length(ax, ay, az, bx, by, bz, mid) < wanted) {
+            if (length(ax, ay, az, bx, by, bz, bowX, bowY, bowZ, mid) < wanted) {
                 low = mid;
             } else {
                 high = mid;
@@ -145,11 +175,16 @@ public final class RopeCurve {
     /**
      * The sag for a rope {@code slack} times its own straight-line distance. 1.0 is taut.
      *
-     * <p>Carries {@link #sagForLength}'s caveat about near-vertical ropes.
+     * <p>Carries {@link #sagForLength}'s caveat about a chord along the bow.
      */
     public static float sagForSlack(float ax, float ay, float az,
                                     float bx, float by, float bz, float slack) {
-        return sagForLength(ax, ay, az, bx, by, bz,
+        return sagForSlack(ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, slack);
+    }
+
+    public static float sagForSlack(float ax, float ay, float az, float bx, float by, float bz,
+                                    float bowX, float bowY, float bowZ, float slack) {
+        return sagForLength(ax, ay, az, bx, by, bz, bowX, bowY, bowZ,
                 chord(ax, ay, az, bx, by, bz) * Math.max(slack, 1.0f));
     }
 
@@ -161,7 +196,7 @@ public final class RopeCurve {
     }
 
     /**
-     * Where the curve hangs lowest. Not {@code t = 0.5} unless the endpoints are level: the sag is
+     * Where a rope bowing down hangs lowest. Not {@code t = 0.5} unless the endpoints are level: the sag is
      * symmetric but the chord it is subtracted from is not.
      *
      * <p>A rope with no sag is a straight line, and the lowest point of a line is an end of it. Said
@@ -172,12 +207,17 @@ public final class RopeCurve {
      * vertical, so its cull sphere covered the top half of it and was half the radius it needed.
      */
     public static float lowestY(float ay, float by, float sag) {
-        if (!(sag > 1.0e-6f)) {
-            return Math.min(ay, by);
+        return sag > 0.0f ? apex(ay, by, -sag) : Math.min(ay, by);
+    }
+
+    /** One coordinate where the curve turns back along that axis, or at an end; {@code push}: sag times the bow there. */
+    private static float apex(float a, float b, float push) {
+        if (!(Math.abs(push) > 1.0e-6f)) {
+            return Math.min(a, b);
         }
-        float t = 0.5f - (by - ay) / (8.0f * sag);
+        float t = 0.5f + (b - a) / (8.0f * push);
         t = Math.min(1.0f, Math.max(0.0f, t));
-        return ay + (by - ay) * t - sag * 4.0f * t * (1.0f - t);
+        return a + (b - a) * t + push * 4.0f * t * (1.0f - t);
     }
 
     /**
@@ -190,19 +230,25 @@ public final class RopeCurve {
      */
     public static void sphere(Vector4f out, float ax, float ay, float az,
                               float bx, float by, float bz, float sag, float margin) {
-        float lowest = lowestY(ay, by, sag);
-        float top = Math.max(ay, by);
+        sphere(out, ax, ay, az, bx, by, bz, 0.0f, -1.0f, 0.0f, sag, margin);
+    }
 
-        float cx = (ax + bx) * 0.5f;
-        float cy = (lowest + top) * 0.5f;
-        float cz = (az + bz) * 0.5f;
-
-        // Every point of the curve is inside the box spanned by the endpoints and the lowest point,
+    public static void sphere(Vector4f out, float ax, float ay, float az, float bx, float by, float bz,
+                              float bowX, float bowY, float bowZ, float sag, float margin) {
+        // Every point of the curve is inside the box of the endpoints and each axis's turning point,
         // and the corner of that box is the furthest anything can be from its centre.
-        float hx = Math.abs(bx - ax) * 0.5f;
-        float hy = (top - lowest) * 0.5f;
-        float hz = Math.abs(bz - az) * 0.5f;
+        float lx = Math.min(Math.min(ax, bx), apex(ax, bx, sag * bowX));
+        float ly = Math.min(Math.min(ay, by), apex(ay, by, sag * bowY));
+        float lz = Math.min(Math.min(az, bz), apex(az, bz, sag * bowZ));
+        float ux = Math.max(Math.max(ax, bx), apex(ax, bx, sag * bowX));
+        float uy = Math.max(Math.max(ay, by), apex(ay, by, sag * bowY));
+        float uz = Math.max(Math.max(az, bz), apex(az, bz, sag * bowZ));
 
-        out.set(cx, cy, cz, (float) Math.sqrt(hx * hx + hy * hy + hz * hz) + margin);
+        float hx = (ux - lx) * 0.5f;
+        float hy = (uy - ly) * 0.5f;
+        float hz = (uz - lz) * 0.5f;
+
+        out.set((lx + ux) * 0.5f, (ly + uy) * 0.5f, (lz + uz) * 0.5f,
+                (float) Math.sqrt(hx * hx + hy * hy + hz * hz) + margin);
     }
 }

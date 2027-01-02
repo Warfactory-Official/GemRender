@@ -29,6 +29,8 @@ class RopeGeometryTest {
             {-3.0f, 12.0f, 4.0f, 5.0f, 3.0f, -2.0f, 1.75f},
     };
 
+    private static final float[][] BOWS = {{0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.6f, 0.8f, 0.0f}};
+
     @Test
     @DisplayName("the vertex count is the quads it actually writes")
     void vertexCount() {
@@ -130,8 +132,10 @@ class RopeGeometryTest {
             for (float[] rope : ROPES) {
                 int quads = v.length / RopeGeometry.STRIDE / 4;
 
-                for (int quad = 0; quad < quads; quad++) {
-                    check(v, quad, rope, sides);
+                for (float[] bow : BOWS) {
+                    for (int quad = 0; quad < quads; quad++) {
+                        check(v, quad, rope, bow, sides);
+                    }
                 }
             }
         }
@@ -141,7 +145,7 @@ class RopeGeometryTest {
      * Places one quad the way {@code instance/rope.vert} does and asserts its geometric normal agrees
      * with where that face is supposed to look.
      */
-    private void check(float[] v, int quad, float[] rope, int sides) {
+    private void check(float[] v, int quad, float[] rope, float[] bow, int sides) {
         Vector3f[] corner = new Vector3f[4];
         Vector3f[] outward = new Vector3f[4];
 
@@ -155,12 +159,12 @@ class RopeGeometryTest {
             capSign = v[base + RopeGeometry.CAP_SIGN];
 
             Vector3f[] basis = {new Vector3f(), new Vector3f(), new Vector3f()};
-            RopeCurve.frame(rope[0], rope[1], rope[2], rope[3], rope[4], rope[5], rope[6], t, basis);
+            RopeCurve.frame(rope[0], rope[1], rope[2], rope[3], rope[4], rope[5], bow[0], bow[1], bow[2], rope[6], t, basis);
 
             Vector3f radial = new Vector3f(basis[1]).mul(dirX).fma(dirY, basis[2]);
 
             corner[c] = RopeCurve.point(new Vector3f(),
-                    rope[0], rope[1], rope[2], rope[3], rope[4], rope[5], rope[6], t)
+                    rope[0], rope[1], rope[2], rope[3], rope[4], rope[5], bow[0], bow[1], bow[2], rope[6], t)
                     .fma(RADIUS, radial);
 
             outward[c] = capSign == 0.0f ? radial : new Vector3f(basis[0]).mul(capSign);

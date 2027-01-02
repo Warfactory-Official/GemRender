@@ -2027,7 +2027,8 @@ Endpoints are relative to the render origin, like every other Flywheel instance.
 
 | | |
 |---|---|
-| `sag(blocks)` | how far it droops below the straight line, at its deepest |
+| `bow(x, y, z)` | which way it bows off the straight line; down by default |
+| `sag(blocks)` | how far it bows off the straight line, at its deepest |
 | `slack(ratio)` | the same thing said the other way: 1.0 is taut, 1.2 is a fifth longer than the gap |
 | `length(blocks)` | and the same again, as an absolute length of rope |
 | `radius(blocks)` | how thick it is |
@@ -2039,12 +2040,17 @@ Endpoints are relative to the render origin, like every other Flywheel instance.
 The solve is a bisection on arc length and it happens once per change, not once per vertex — the
 answer is the same for all several hundred of them.
 
-**They mean nothing on a rope that hangs straight down, and they will not say so.** The sag is along
--Y, so when the two ends share a column it slides points *along* the rope rather than bowing it: the
-length barely responds until the curve doubles back, and then jumps. A twenty-block vertical rope asked
-for 1% of slack is handed a sag of 5.7 — length-correct, drawn in exactly the same place, and with half
-the texture's repeats crammed into the bottom fifth. For anything vertical, including every mooring and
-every hanging chain, set `sag` yourself; zero is right for a taut one and the shape is identical anyway.
+`slack` and `length` solve along `bow`: call `bow` first.
+
+**They mean nothing on a rope whose chord runs along its bow, and they will not say so.** The sag then slides
+points *along* the rope: the length barely responds until the curve doubles back, and then jumps. A twenty-block
+vertical rope bowing down asked for 1% of slack is handed a sag of 5.7: length-correct, drawn in exactly the same
+place, and with half the texture's repeats crammed into the bottom fifth. For anything vertical under gravity,
+including every mooring and every hanging chain, set `sag` yourself; zero is right for a taut one and the shape is
+identical anyway.
+
+**Weightless**: `bow` across the chord, steady from frame to frame (a hull axis made perpendicular to the chord),
+so a vertical rope curves too. Custom shaders pass the bow to `gemrender_ropeFrame`.
 
 The curve is a **parabola, not a catenary**, and that is deliberate rather than an approximation taken
 for speed. The closed-form catenary is a function of horizontal distance, so it has no value at all
@@ -2096,7 +2102,7 @@ know where a rope is without asking the GPU.
 
 ### What it costs
 
-Per rope, per frame: nothing, unless an endpoint moved, and then 84 bytes. Per rope, ever: one cull
+Per rope, per frame: nothing, unless an endpoint moved, and then 96 bytes. Per rope, ever: one cull
 invocation. The draw is shared with every other rope of the same model.
 
 The one number to watch is `rings x sides x 4` vertices per rope, all of which are transformed whether

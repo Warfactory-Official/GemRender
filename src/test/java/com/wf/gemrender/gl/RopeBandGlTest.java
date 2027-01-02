@@ -35,7 +35,9 @@ import static org.lwjgl.opengl.GL46C.glUniform3f;
 import static org.lwjgl.opengl.GL46C.glUniformMatrix4fv;
 import static org.lwjgl.opengl.GL46C.glUseProgram;
 
+import com.wf.gemrender.rope.RopeCurve;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -82,6 +84,7 @@ class RopeBandGlTest {
 			    vec4 shape;
 			    vec4 sway;
 			    vec4 sphere;
+			    vec3 bow;
 			};
 
 			uniform vec3 uA;
@@ -105,6 +108,7 @@ class RopeBandGlTest {
 			    i.b = uB;
 			    i.shape = vec4(0.0, %s, 1.0, 0.0);
 			    i.sway = vec4(0.0);
+			    i.bow = vec3(0.0, -1.0, 0.0);
 			    float ts[3] = float[](0.0, 0.5, 1.0);
 			    for (int v = 0; v < 3; v++) {
 			        flw_vertexPos = vec4(ts[v], 1.0, 0.0, 1.0);
@@ -202,5 +206,53 @@ class RopeBandGlTest {
 		}
 		assertThat(full[2]).as("near end mostly reduced").isLessThan(0.5f);
 		assertThat(full[8]).as("far end full res").isEqualTo(1.0f);
+	}
+
+	@Test
+	@DisplayName("the shader's curve bows the way it is told, as RopeCurve does")
+	void bowedCurve() {
+		String source = """
+				#version 460 core
+				layout(local_size_x = 1) in;
+
+				layout(std430, binding = 0) writeonly buffer Out {
+				    float result[];
+				};
+
+				""" + ShaderSources.inlined("rope.glsl") + """
+
+				void main() {
+				    GemRenderRope r = GemRenderRope(vec3(0.0, 20.0, 0.0), vec3(0.0), 1.5, 0.1, 1.0, 0.0, vec4(0.0),
+				            vec3(0.6, 0.0, 0.8));
+				    vec3 p = gemrender_ropePoint(r, 0.25);
+				    vec3 d = gemrender_ropeTangent(r, 0.25);
+				    for (int k = 0; k < 3; k++) {
+				        result[k] = p[k];
+				        result[3 + k] = d[k];
+				    }
+				}
+				""";
+		try (HeadlessGl gl = HeadlessGl.createOrSkip()) {
+			int program = gl.computeProgram(source);
+			int out = glGenBuffers();
+			try {
+				glBindBuffer(GL_SHADER_STORAGE_BUFFER, out);
+				glBufferData(GL_SHADER_STORAGE_BUFFER, new float[6], GL_STATIC_DRAW);
+				glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, out);
+				glUseProgram(program);
+				glDispatchCompute(1, 1, 1);
+				glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+				float[] actual = new float[6];
+				glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, actual);
+
+				Vector3f point = RopeCurve.point(new Vector3f(), 0, 20, 0, 0, 0, 0, 0.6f, 0, 0.8f, 1.5f, 0.25f);
+				Vector3f tangent = RopeCurve.tangent(new Vector3f(), 0, 20, 0, 0, 0, 0, 0.6f, 0, 0.8f, 1.5f, 0.25f);
+				assertThat(actual).containsExactly(new float[] {point.x, point.y, point.z, tangent.x, tangent.y,
+						tangent.z}, within(1e-5f));
+			} finally {
+				glDeleteBuffers(out);
+				glDeleteProgram(program);
+			}
+		}
 	}
 }

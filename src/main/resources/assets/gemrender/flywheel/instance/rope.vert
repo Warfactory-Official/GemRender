@@ -10,6 +10,7 @@ void flw_instanceVertex(in FlwInstance i) {
     r.uvScale = i.shape.z;
     r.twist = i.shape.w;
     r.sway = i.sway;
+    r.bow = i.bow;
 
     float t = flw_vertexPos.x;
     vec2 ring = flw_vertexPos.yz;
@@ -19,7 +20,7 @@ void flw_instanceVertex(in FlwInstance i) {
     vec3 forward;
     vec3 n1;
     vec3 n2;
-    gemrender_ropeFrame(tangent, forward, n1, n2);
+    gemrender_ropeFrame(tangent, r.bow, forward, n1, n2);
 
     float angle = r.twist * GEMRENDER_TAU * t;
     float c = cos(angle);

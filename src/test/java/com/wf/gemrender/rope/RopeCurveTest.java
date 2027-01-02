@@ -269,4 +269,49 @@ class RopeCurveTest {
                     .isLessThanOrEqualTo(sphere.w + 1.0e-4f);
         }
     }
+
+    @Test
+    @DisplayName("bowing down is exactly the curve without a bow")
+    void downIsTheDefault() {
+        Sagging down = new Sagging();
+        for (float t = 0.0f; t <= 1.0f; t += 0.0625f) {
+            assertThat(RopeCurve.point(new Vector3f(), -3.1f, 7.3f, 1.7f, 5.9f, 2.2f, -4.4f, 0.0f, -1.0f, 0.0f, 2.75f, t))
+                    .isEqualTo(down.point(-3.1f, 7.3f, 1.7f, 5.9f, 2.2f, -4.4f, 2.75f, t));
+        }
+    }
+
+    @Test
+    @DisplayName("a bow bends a vertical rope sideways and solves its length")
+    void bowBendsAVerticalRope() {
+        RopeCurve.point(scratch, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.5f, 0.5f);
+        assertThat(scratch).isEqualTo(new Vector3f(0.0f, 10.0f, 1.5f));
+
+        float sag = RopeCurve.sagForSlack(0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.01f);
+
+        assertThat(sag).isBetween(1.0f, 1.5f);
+        assertThat(RopeCurve.length(0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, sag))
+                .isCloseTo(20.2f, within(1.0e-3f));
+    }
+
+    @Test
+    @DisplayName("the cull sphere follows the bow, whichever way it goes")
+    void sphereFollowsTheBow() {
+        Vector3f bow = new Vector3f(0.6f, 0.7f, -0.4f).normalize();
+        Vector4f sphere = new Vector4f();
+        RopeCurve.sphere(sphere, -3.0f, 30.0f, 2.0f, 4.0f, 22.0f, -6.0f, bow.x, bow.y, bow.z, 9.0f, 0.35f);
+
+        Vector3f centre = new Vector3f(sphere.x, sphere.y, sphere.z);
+        for (int i = 0; i <= 512; i++) {
+            RopeCurve.point(scratch, -3.0f, 30.0f, 2.0f, 4.0f, 22.0f, -6.0f, bow.x, bow.y, bow.z, 9.0f, i / 512.0f);
+            assertThat(scratch.distance(centre) + 0.35f).isLessThanOrEqualTo(sphere.w + 1.0e-4f);
+        }
+    }
+
+    /** The curve as it was written before it took a direction. */
+    private static final class Sagging {
+        Vector3f point(float ax, float ay, float az, float bx, float by, float bz, float sag, float t) {
+            float drop = sag * 4.0f * t * (1.0f - t);
+            return new Vector3f(ax + (bx - ax) * t, ay + (by - ay) * t - drop, az + (bz - az) * t);
+        }
+    }
 }
